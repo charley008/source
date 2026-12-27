@@ -114,6 +114,7 @@ export async function closeBrowser(): Promise<void> {
 }
 
 export interface WebViewOptions {
+  trace?: (message: string) => void;
   /** 要访问的 URL */
   url?: string;
   /** 直接加载的 HTML 内容 */
@@ -137,6 +138,10 @@ export interface WebViewOptions {
 }
 
 export interface WebViewResult {
+  networkBody?: string;
+  statusCode?: number;
+  responseTime?: number;
+  headers?: Record<string, string>;
   /** 是否成功 */
   success: boolean;
   /** 返回的内容（HTML 或 JS 执行结果） */
@@ -164,11 +169,39 @@ export async function webView(options: WebViewOptions): Promise<WebViewResult> {
     isMobile = true, // 默认模拟移动端
   } = options;
 
+  const started = Date.now();
+  let networkBody: Promise<string | undefined> | undefined;
+  let statusCode: number | undefined;
+  let responseHeaders: Record<string, string> = {};
   let page: Page | null = null;
   
   try {
     const browser = await getBrowser();
     page = await browser.newPage();
+    const mainFrame = page.mainFrame();
+    page.on('request', request => {
+      if (!request.isNavigationRequest() || request.frame() !== mainFrame || !options.trace) return;
+      const headers = request.headers();
+      const summary = ['user-agent', 'referer', 'accept-language', 'content-type']
+        .filter(key => headers[key])
+        .map(key => key + '=' + headers[key].split(/[?#]/)[0]);
+      options.trace('WebView ' + request.method() + ' ' + request.url().split(/[?#]/)[0] +
+        ' | ' + summary.join(' | ') + ' | 渲染等待 ' + delayTime + 'ms');
+    });
+    page.on('response', response => {
+      if (!response.request().isNavigationRequest() || response.frame() !== mainFrame) return;
+      statusCode = response.status();
+      // Read the main document before scripts change the DOM. Redirects have no body.
+      if (options.trace && (statusCode < 300 || statusCode >= 400)) {
+        networkBody = response.text().catch(() => undefined);
+      } else {
+        networkBody = undefined;
+      }
+      const headers = response.headers();
+      responseHeaders = Object.fromEntries(Object.entries(headers).filter(([key]) =>
+        ['content-type', 'content-length', 'x-challenge'].includes(key)));
+      options.trace?.('WebView HTTP ' + statusCode + ' ' + JSON.stringify(responseHeaders));
+    });
     
     // 设置视口（移动端或 PC 端）
     const viewport = isMobile ? MOBILE_VIEWPORT : PC_VIEWPORT;
@@ -250,6 +283,7 @@ export async function webView(options: WebViewOptions): Promise<WebViewResult> {
         success: true,
         body: sniffedUrl,
         url: page.url(),
+        networkBody: await networkBody, statusCode, headers: responseHeaders, responseTime: Date.now() - started,
       };
     }
     
@@ -287,6 +321,7 @@ export async function webView(options: WebViewOptions): Promise<WebViewResult> {
       success: true,
       body: result!,
       url: page.url(),
+      networkBody: await networkBody, statusCode, headers: responseHeaders, responseTime: Date.now() - started,
     };
     
   } catch (error: any) {

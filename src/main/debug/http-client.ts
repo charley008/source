@@ -18,6 +18,7 @@ export interface RequestOptions {
 }
 
 export interface RequestResult {
+  networkBody?: string;
   success: boolean;
   statusCode?: number;
   headers?: Record<string, string>;

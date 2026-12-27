@@ -212,6 +212,29 @@ export class SourceDebugger {
   private variables: Record<string, any> = {};
   private initialized: boolean = false;
 
+  private webViewResponse(result: import('./webview').WebViewResult): RequestResult {
+    const denied = /<body[^>]*>\s*Access denied\.?\s*<\/body>/i.test(result.body || '');
+    const challenge = result.headers?.['x-challenge'];
+    const error = denied ? 'HTTP ' + (result.statusCode ?? '未知') +
+      (challenge ? ' · x-challenge=' + challenge : '') +
+      ' · 页面拒绝访问 (Access denied)。' +
+      (result.networkBody?.includes('navigator.webdriver')
+        ? '原始响应含 navigator.webdriver 检测，请查看「原始响应」。'
+        : '未返回预期内容。')
+      : !result.statusCode ? '未获取到 WebView 响应状态'
+      : result.statusCode >= 400 ? 'HTTP ' + result.statusCode : undefined;
+    return {
+      success: !error,
+      error,
+      statusCode: result.statusCode,
+      networkBody: result.networkBody,
+      body: result.body,
+      headers: result.headers,
+      finalUrl: result.url,
+      responseTime: result.responseTime ?? 0,
+    };
+  }
+
   constructor(source: BookSource) {
     this.source = source;
     // 设置书源相关变量
@@ -1064,6 +1087,7 @@ export class SourceDebugger {
           try {
             const { webView } = require('./webview');
             const webViewResult = await webView({
+              trace: (message: string) => this.log('info', 'request', message),
               url,
               headers: { ...this.getHeaders(), ...customHeaders },
               delayTime: 2000,
@@ -1071,14 +1095,7 @@ export class SourceDebugger {
             });
             
             if (webViewResult.success) {
-              requestResult = {
-                success: true,
-                statusCode: 200,
-                body: webViewResult.body,
-                headers: {},
-                responseTime: 0,
-              };
-              this.log('success', 'request', 'WebView 渲染成功');
+              requestResult = this.webViewResponse(webViewResult);
             } else {
               this.log('warning', 'request', `WebView 失败: ${webViewResult.error}，降级到普通请求`);
               requestResult = await httpRequest({
@@ -1288,6 +1305,7 @@ export class SourceDebugger {
           try {
             const { webView } = require('./webview');
             const webViewResult = await webView({
+              trace: (message: string) => this.log('info', 'request', message),
               url,
               headers: { ...this.getHeaders(), ...customHeaders },
               delayTime: 2000,
@@ -1295,14 +1313,7 @@ export class SourceDebugger {
             });
             
             if (webViewResult.success) {
-              requestResult = {
-                success: true,
-                statusCode: 200,
-                body: webViewResult.body,
-                headers: {},
-                responseTime: 0,
-              };
-              this.log('success', 'request', 'WebView 渲染成功');
+              requestResult = this.webViewResponse(webViewResult);
             } else {
               this.log('warning', 'request', `WebView 失败: ${webViewResult.error}，降级到普通请求`);
               requestResult = await httpRequest({
@@ -1467,6 +1478,7 @@ export class SourceDebugger {
       this.extractUrlParams(contentUrl);
       
       let url = contentUrl;
+      let delayTime = 2000;
       let customHeaders: Record<string, string> = {};
       
       // 检查是否包含 Legado 格式的请求配置 (URL,{config})
@@ -1477,6 +1489,9 @@ export class SourceDebugger {
           // 将单引号替换为双引号以便 JSON 解析
           const configStr = configMatch[2].replace(/'/g, '"');
           const config = JSON.parse(configStr);
+          if (Number.isFinite(config.webViewDelayTime) && config.webViewDelayTime >= 0) {
+            delayTime = Math.min(config.webViewDelayTime, 60000);
+          }
           if (config.headers) {
             customHeaders = config.headers;
           }
@@ -1503,21 +1518,15 @@ export class SourceDebugger {
         try {
           const { webView } = require('./webview');
           const webViewResult = await webView({
+            trace: (message: string) => this.log('info', 'request', message),
             url,
             headers,
-            delayTime: 2000, // 等待 JS 渲染
+            delayTime,
             isMobile: this.isMobileSource(), // 根据书源自动判断
           });
           
           if (webViewResult.success) {
-            requestResult = {
-              success: true,
-              statusCode: 200,
-              body: webViewResult.body,
-              headers: {},
-              responseTime: 0,
-            };
-            this.log('success', 'request', 'WebView 渲染成功');
+            requestResult = this.webViewResponse(webViewResult);
           } else {
             this.log('warning', 'request', `WebView 失败: ${webViewResult.error}`);
             // 降级到普通请求
