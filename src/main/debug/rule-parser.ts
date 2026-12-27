@@ -974,7 +974,7 @@ function parseXPath(html: string, rule: string, baseUrl: string): any[] {
     const doc = htmlToXmlDocument(html);
     if (!doc) {
       const fallback = parseXPathFallback(html, xpathExpr, baseUrl);
-      if (!fallback.length) throw xpathError;
+      if (!fallback.length) throw new Error('XPath 文档解析失败');
       return fallback;
     }
 
@@ -3107,7 +3107,7 @@ export function parseList(
       const ruleElements: cheerio.Cheerio<any>[] = [];
 
       // 使用 selectWithLegadoSyntax 处理复杂选择器
-      let $current = $.root();
+      let $current: cheerio.Cheerio<any> = $.root();
       if (/^@css:/i.test(r)) {
         $current = $current.find(r.slice(5).trim());
       } else {
