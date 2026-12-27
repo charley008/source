@@ -606,6 +606,14 @@ export class SourceDebugger {
           body: body || undefined,
         });
 
+        if (requestResult.redirectCodes?.length && requestResult.finalUrl) {
+          const target = new URL(requestResult.finalUrl);
+          this.log('info', 'request', `重定向 ${requestResult.redirectCodes.join(' → ')} · ${method} → ${requestResult.finalMethod || '未知'} · ${target.origin}${target.pathname}`);
+          if (method === 'POST' && requestResult.finalMethod === 'GET' && body) {
+            this.log('warning', 'request', '跳转后改为 GET，原 POST 请求体未发送到最终地址。请核对搜索地址及关键词。');
+          }
+        }
+
         if (!requestResult.success) {
           this.log('error', 'request', `请求失败: ${requestResult.error}`);
           return {

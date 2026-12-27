@@ -579,11 +579,19 @@ export const useBookSourceStore = create<BookSourceState>()(
           message: `测试完成，解析到 ${itemCount} ${itemType}`,
         });
       } else {
-        set({ testResult: { success: false, error: result.error } });
+        const response = result.requestResult;
+        const reason = result.error || (response?.statusCode ? 'HTTP ' + response.statusCode : '未返回具体错误信息');
+        set({ testResult: {
+          success: false,
+          error: reason,
+          statusCode: response?.statusCode,
+          responseTime: response?.responseTime,
+          rawResponse: response?.body,
+        } });
         get().addLog({
           level: 'error',
           category: 'error',
-          message: `测试失败: ${result.error}`,
+          message: `测试失败: ${reason}`,
         });
       }
     } catch (error) {

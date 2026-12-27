@@ -25,6 +25,8 @@ export interface RequestResult {
   error?: string;
   responseTime: number;
   finalUrl?: string;
+  redirectCodes?: number[];
+  finalMethod?: string;
 }
 
 // 默认请求头
@@ -244,7 +246,9 @@ export async function httpRequest(
     const filteredHeaders = options.headers ? filterHeaders(options.headers) : {};
 
     // 构建请求配置
+    const redirectCodes: number[] = [];
     const config: AxiosRequestConfig = {
+      beforeRedirect: (_, response) => { redirectCodes.push(response.statusCode); },
       url: options.url,
       method: options.method || 'GET',
       headers: {
@@ -293,12 +297,16 @@ export async function httpRequest(
       }
     }
 
+    const success = response.status >= 200 && response.status < 400;
     return {
-      success: response.status >= 200 && response.status < 400,
+      success,
+      error: success ? undefined : `HTTP ${response.status} ${response.statusText || ""}`.trim(),
       statusCode: response.status,
       headers,
       body,
       responseTime,
+      redirectCodes,
+      finalMethod: response.request?.method,
       finalUrl: response.request?.res?.responseUrl || options.url,
     };
   } catch (error: any) {
