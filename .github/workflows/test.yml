@@ -20,5 +20,5 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
-      - run: pnpm exec jest --runInBand --silent
       - run: pnpm run build
+      - run: pnpm exec jest --runInBand --silent

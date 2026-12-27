@@ -22,8 +22,8 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm --dir release/app install --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
-      - run: pnpm exec jest --runInBand --silent
       - run: pnpm run build
+      - run: pnpm exec jest --runInBand --silent
       - name: Build Windows x64 installer
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
