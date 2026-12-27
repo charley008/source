@@ -169,12 +169,12 @@ export function SettingsModal({ opened, onClose }: SettingsModalProps) {
 
   // 打开 GitHub
   const openGitHub = () => {
-    window.electron?.ipcRenderer?.invoke('app:openExternal', 'https://github.com/Tthfyth/source');
+    window.electron?.ipcRenderer?.invoke('app:openExternal', 'https://github.com/charley008/source');
   };
 
   // 打开 Release 页面
   const openReleasePage = () => {
-    window.electron?.ipcRenderer?.invoke('app:openExternal', 'https://github.com/Tthfyth/source/releases');
+    window.electron?.ipcRenderer?.invoke('app:openExternal', 'https://github.com/charley008/source/releases');
   };
 
   return (

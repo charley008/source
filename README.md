@@ -201,3 +201,16 @@ src/
 ## License
 
 MIT
+
+## charley008 分支 · v0.2.0
+
+本分支基于 [Tthfyth/source](https://github.com/Tthfyth/source)，主要用于编写和调试书源。
+
+- **香色闺阁** 支持 JSON / XBS 导入导出、表格编辑、规则流程图、分类过滤器和字段提示。
+- **调试结果** 可切换可视化、解析结果与原始响应，按页查看请求和字段追踪。
+- **阅读书源** 改进 XPath 列表、正则替换与 JS 解析。搜索和发现支持指定页码、连续测试、重复页检测及调整解析上限。
+- **错误排查** 保留 HTTP 失败响应，并提示重定向导致 POST 请求体丢失的情况。
+
+从 [v0.2.0 发布页](https://github.com/charley008/source/releases/tag/v0.2.0) 选择 Windows x64 安装包或免安装版。免安装版请完整解压，再运行 SourceDebug.exe。
+
+[香色使用说明](docs/香色闺阁.md) · [本分支提交记录](https://github.com/charley008/source/commits/main/)

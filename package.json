@@ -12,13 +12,13 @@
     "hot",
     "reload"
   ],
-  "homepage": "https://github.com/Tthfyth/source#readme",
+  "homepage": "https://github.com/charley008/source#readme",
   "bugs": {
-    "url": "https://github.com/Tthfyth/source/issues"
+    "url": "https://github.com/charley008/source/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Tthfyth/source.git"
+    "url": "git+https://github.com/charley008/source.git"
   },
   "license": "MIT",
   "author": {
@@ -296,7 +296,7 @@
     ],
     "publish": {
       "provider": "github",
-      "owner": "Tthfyth",
+      "owner": "charley008",
       "repo": "source",
       "releaseType": "release"
     }
