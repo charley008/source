@@ -33,6 +33,13 @@ const electronHandler = {
 contextBridge.exposeInMainWorld('electron', electronHandler);
 
 // --------- 书源调试 API ---------
+import type {Task,Page} from '../shared/xiangse'
+const xsApi={
+ page:(task:Task,previous:Page[]):Promise<Page>=>ipcRenderer.invoke('xs:page',task,previous),
+ stop:():Promise<void>=>ipcRenderer.invoke('xs:stop')
+}
+contextBridge.exposeInMainWorld('xsApi',xsApi)
+export type XSApi=typeof xsApi
 const debugApiHandler = {
   /**
    * 搜索测试

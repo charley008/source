@@ -9,6 +9,21 @@
  * `./src/main.js` using webpack. This gives us some performance wins.
  */
 import path from 'path';
+import {stop as stopXS} from './debug/xiangse/ipc';
+import {encode,decode} from './debug/xiangse/codec';
+import {isPackage,isSource} from '../shared/xiangse';
+import {SourceFormat,detectSourceFormat} from '../renderer/types'
+function legacy(source:any){
+ if(!source||!source.bookSourceUrl||isPackage(source)||isSource(source))throw Error('请使用对应格式的调试器')
+ return source
+}
+function chooseLegacy(source:any){
+ const data=legacy(source)
+ const format=detectSourceFormat(data)
+ const selected=format===SourceFormat.Unknown?data.__debugFormat:format
+ if(selected!==SourceFormat.Legado&&selected!==SourceFormat.Yiciyuan)throw Error('请选择书源格式')
+ return selected===SourceFormat.Yiciyuan
+}
 import fs from 'fs';
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -19,7 +34,7 @@ import {
   SourceDebugger, 
   BookSource, 
   YiciyuanDebugger, 
-  isYiciyuanSource, 
+
   parseExploreUrl,
   parseLoginUi,
   checkLoginStatus,
@@ -116,8 +131,7 @@ class AppUpdater {
       }
     });
 
-    // 启动时检查更新
-    autoUpdater.checkForUpdates();
+    // 本地构建只保留用户手动检查更新，避免启动时联系上游。
   }
 
   sendStatusToWindow(status: string, data?: any) {
@@ -147,12 +161,12 @@ ipcMain.handle(
   'debug:search',
   async (_event, source: any, keyword: string) => {
     try {
-      if (isYiciyuanSource(source)) {
+      if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
         const result = await debugger_.debugSearch(keyword);
         return result;
       } else {
-        const debugger_ = new SourceDebugger(source as BookSource);
+        const debugger_ = new SourceDebugger(legacy(source) as BookSource);
         const result = await debugger_.debugSearch(keyword);
         return result;
       }
@@ -174,12 +188,12 @@ ipcMain.handle(
   'debug:explore',
   async (_event, source: any, exploreUrl: string) => {
     try {
-      if (isYiciyuanSource(source)) {
+      if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
         const result = await debugger_.debugExplore(exploreUrl);
         return result;
       } else {
-        const debugger_ = new SourceDebugger(source as BookSource);
+        const debugger_ = new SourceDebugger(legacy(source) as BookSource);
         const result = await debugger_.debugExplore(exploreUrl);
         return result;
       }
@@ -201,7 +215,7 @@ ipcMain.handle(
   'debug:parseExploreCategories',
   async (_event, source: any) => {
     try {
-      const categories = await parseExploreUrl(source as BookSource);
+      const categories = await parseExploreUrl(legacy(source) as BookSource);
       return { success: true, categories };
     } catch (error: any) {
       return {
@@ -221,12 +235,12 @@ ipcMain.handle(
   'debug:bookInfo',
   async (_event, source: any, bookUrl: string) => {
     try {
-      if (isYiciyuanSource(source)) {
+      if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
         const result = await debugger_.debugBookInfo(bookUrl);
         return result;
       } else {
-        const debugger_ = new SourceDebugger(source as BookSource);
+        const debugger_ = new SourceDebugger(legacy(source) as BookSource);
         const result = await debugger_.debugBookInfo(bookUrl);
         return result;
       }
@@ -248,12 +262,12 @@ ipcMain.handle(
   'debug:toc',
   async (_event, source: any, tocUrl: string) => {
     try {
-      if (isYiciyuanSource(source)) {
+      if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
         const result = await debugger_.debugToc(tocUrl);
         return result;
       } else {
-        const debugger_ = new SourceDebugger(source as BookSource);
+        const debugger_ = new SourceDebugger(legacy(source) as BookSource);
         const result = await debugger_.debugToc(tocUrl);
         return result;
       }
@@ -275,12 +289,12 @@ ipcMain.handle(
   'debug:content',
   async (_event, source: any, contentUrl: string) => {
     try {
-      if (isYiciyuanSource(source)) {
+      if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
         const result = await debugger_.debugContent(contentUrl);
         return result;
       } else {
-        const debugger_ = new SourceDebugger(source as BookSource);
+        const debugger_ = new SourceDebugger(legacy(source) as BookSource);
         const result = await debugger_.debugContent(contentUrl);
         return result;
       }
@@ -315,7 +329,7 @@ ipcMain.handle('debug:parseLoginUi', async (_event, loginUi: string) => {
  */
 ipcMain.handle('debug:checkLoginStatus', async (_event, source: any) => {
   try {
-    const status = checkLoginStatus(source as BookSource);
+    const status = checkLoginStatus(legacy(source) as BookSource);
     return { success: true, ...status };
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -327,7 +341,7 @@ ipcMain.handle('debug:checkLoginStatus', async (_event, source: any) => {
  */
 ipcMain.handle('debug:executeLogin', async (_event, source: any, loginData: Record<string, string>) => {
   try {
-    const result = await executeLogin(source as BookSource, loginData);
+    const result = await executeLogin(legacy(source) as BookSource, loginData);
     return result;
   } catch (error: any) {
     return { success: false, message: error.message };
@@ -339,7 +353,7 @@ ipcMain.handle('debug:executeLogin', async (_event, source: any, loginData: Reco
  */
 ipcMain.handle('debug:executeButtonAction', async (_event, source: any, action: string, loginData: Record<string, string>) => {
   try {
-    const result = await executeButtonAction(source as BookSource, action, loginData);
+    const result = await executeButtonAction(legacy(source) as BookSource, action, loginData);
     return result;
   } catch (error: any) {
     return { success: false, message: error.message };
@@ -403,7 +417,7 @@ ipcMain.handle('debug:removeLoginHeader', async (_event, sourceKey: string) => {
  */
 ipcMain.handle('file:saveSource', async (_event, filePath: string, content: string) => {
   try {
-    fs.writeFileSync(filePath, content, 'utf-8');
+    fs.writeFileSync(filePath, /\.xbs$/i.test(filePath)?encode(content):content);
     return { success: true };
   } catch (error: any) {
     return {
@@ -421,7 +435,7 @@ ipcMain.handle('file:selectSavePath', async (_event, defaultPath?: string) => {
     const result = await dialog.showSaveDialog(mainWindow!, {
       title: '保存书源',
       defaultPath: defaultPath || 'booksource.json',
-      filters: [
+      filters: defaultPath?.endsWith('.xbs')?[{name:'香色 XBS',extensions:['xbs']}]:[
         { name: 'JSON 文件', extensions: ['json'] },
         { name: '所有文件', extensions: ['*'] },
       ],
@@ -446,6 +460,7 @@ ipcMain.handle('file:openFile', async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: '导入书源',
       filters: [
+        { name: '书源 JSON / XBS', extensions: ['json','xbs'] },
         { name: 'JSON 文件', extensions: ['json'] },
         { name: '所有文件', extensions: ['*'] },
       ],
@@ -457,7 +472,7 @@ ipcMain.handle('file:openFile', async () => {
     }
     
     const filePath = result.filePaths[0];
-    const content = fs.readFileSync(filePath, 'utf-8');
+    const content = /\.xbs$/i.test(filePath)?decode(fs.readFileSync(filePath)):fs.readFileSync(filePath,'utf8').replace(/^\uFEFF/,'');
     
     return {
       success: true,
@@ -755,7 +770,7 @@ const createWindow = async () => {
     title: 'SourceDebug - 书源调试器',
     icon: getAssetPath('icon.png'),
     webPreferences: {
-      preload: app.isPackaged
+      preload: process.env.NODE_ENV !== 'development'
         ? path.join(__dirname, 'preload.js')
         : path.join(__dirname, '../../.erb/dll/preload.js'),
     },
@@ -775,6 +790,7 @@ const createWindow = async () => {
   });
 
   mainWindow.on('closed', () => {
+    stopXS();
     mainWindow = null;
   });
 
@@ -789,7 +805,7 @@ const createWindow = async () => {
 
   // Remove this if your app does not use auto updates
   // eslint-disable-next-line
-  new AppUpdater();
+  if (app.isPackaged && !process.env.SOURCE_LOCAL) new AppUpdater();
 };
 
 /**
