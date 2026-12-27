@@ -40,7 +40,7 @@ const configuration: webpack.Configuration = {
   module: require('./webpack.config.renderer.dev').default.module,
 
   entry: {
-    renderer: Object.keys(dependencies || {}),
+    renderer: Object.keys(dependencies || {}).filter(name=>!['undici','xxtea-node','quickjs-emscripten-core','@jitl/quickjs-singlefile-cjs-release-sync','tough-cookie'].includes(name)),
   },
 
   output: {

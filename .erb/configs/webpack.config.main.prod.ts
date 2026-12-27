@@ -23,6 +23,7 @@ const configuration: webpack.Configuration = {
   target: 'electron-main',
 
   entry: {
+    xiangse: path.join(webpackPaths.srcMainPath, 'debug/xiangse/worker.ts'),
     main: path.join(webpackPaths.srcMainPath, 'main.ts'),
     preload: path.join(webpackPaths.srcMainPath, 'preload.ts'),
   },

@@ -1,6 +1,6 @@
 {
   "name": "source-debug",
-  "description": "书源调试器 - Legado/异次元书源调试工具",
+  "description": "书源调试器 - 阅读 / 异次元 / 香色闺阁",
   "keywords": [
     "electron",
     "boilerplate",
@@ -50,6 +50,8 @@
     "start:main": "concurrently -k -P \"cross-env NODE_ENV=development TS_NODE_TRANSPILE_ONLY=true webpack --watch --config ./.erb/configs/webpack.config.main.dev.ts\" \"electronmon . -- {@}\" --",
     "start:preload": "cross-env NODE_ENV=development TS_NODE_TRANSPILE_ONLY=true NODE_OPTIONS=\"-r ts-node/register --no-warnings\" webpack --config ./.erb/configs/webpack.config.preload.dev.ts",
     "start:renderer": "cross-env NODE_ENV=development TS_NODE_TRANSPILE_ONLY=true NODE_OPTIONS=\"-r ts-node/register --no-warnings\" webpack serve --config ./.erb/configs/webpack.config.renderer.dev.ts",
+    "package:local": "npm run build && electron-builder --win --publish never --config.electronDist=node_modules/electron/dist --config.win.signAndEditExecutable=false",
+    "test:desktop": "node examples/xiangse/desktop.cjs",
     "test": "jest"
   },
   "browserslist": [
@@ -86,6 +88,7 @@
       "\\.(jpg|jpeg|png|gif|eot|otf|webp|svg|ttf|woff|woff2|mp4|webm|wav|mp3|m4a|aac|oga)$": "<rootDir>/.erb/mocks/fileMock.js",
       "\\.(css|less|sass|scss)$": "identity-obj-proxy"
     },
+    "roots": ["<rootDir>/src"],
     "setupFiles": [
       "./.erb/scripts/check-build-exists.ts"
     ],
@@ -103,8 +106,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",
-    "source-map-support": "^0.5.21",
     "@electron/notarize": "^3.0.0",
+    "@jitl/quickjs-singlefile-cjs-release-sync": "0.31.0",
     "@mantine/code-highlight": "^8.3.9",
     "@mantine/core": "^8.3.9",
     "@mantine/hooks": "^8.3.9",
@@ -123,6 +126,7 @@
     "html-entities": "^2.6.0",
     "iconv-lite": "^0.7.0",
     "immer": "^11.0.1",
+    "jsonc-parser": "3.3.1",
     "jsonpath-plus": "^10.3.0",
     "openai": "^6.9.1",
     "postcss": "^8.5.6",
@@ -130,11 +134,16 @@
     "postcss-simple-vars": "^7.0.1",
     "puppeteer": "^24.31.0",
     "puppeteer-core": "^24.31.0",
+    "quickjs-emscripten-core": "0.31.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.3.0",
+    "source-map-support": "^0.5.21",
+    "tough-cookie": "5.1.2",
+    "undici": "7.28.0",
     "xmldom-ts": "^0.3.1",
     "xpath": "^0.0.34",
+    "xxtea-node": "^1.1.5",
     "zustand": "^5.0.8"
   },
   "devDependencies": {
@@ -183,6 +192,7 @@
     "jest": "^29.7.0",
     "jest-environment-jsdom": "^29.7.0",
     "mini-css-extract-plugin": "^2.9.2",
+    "playwright-core": "1.55.1",
     "postcss-loader": "^8.2.0",
     "prettier": "^3.5.3",
     "react-refresh": "^0.16.0",
@@ -222,11 +232,17 @@
       "target": [
         {
           "target": "dmg",
-          "arch": ["x64", "arm64"]
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         },
         {
           "target": "zip",
-          "arch": ["x64", "arm64"]
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ],
       "type": "distribution",
