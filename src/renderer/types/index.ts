@@ -4,7 +4,9 @@
 // ============================================
 
 // 源格式枚举（用于区分 Legado 和 异次元）
+import {isPackage,object, type Dict} from '../../shared/xiangse'
 export enum SourceFormat {
+  Xiangse='xiangse', Unknown='unknown',
   Legado = 'legado',
   Yiciyuan = 'yiciyuan',
 }
@@ -289,14 +291,16 @@ export interface YiciyuanSource {
 }
 
 // 通用源类型（可以是 Legado 或 异次元）
-export type AnySource = BookSource | YiciyuanSource;
+export type LegacySource = BookSource | YiciyuanSource;
+export type AnySource=LegacySource|Record<string,Dict>;
 
 // 源格式检测函数类型
 export type SourceFormatDetector = (source: any) => SourceFormat;
 
 // 检测源格式的工具函数
 export function detectSourceFormat(source: any): SourceFormat {
-  if (!source) return SourceFormat.Legado;
+  if(isPackage(source))return SourceFormat.Xiangse;
+  if(!object(source))return SourceFormat.Unknown;
   
   // 异次元图源特有字段
   const yiciyuanFields = [
@@ -340,10 +344,13 @@ export function detectSourceFormat(source: any): SourceFormat {
   }
   
   // 根据匹配数量判断格式
+  if(legadoCount===yiciyuanCount)return SourceFormat.Unknown;
   return yiciyuanCount > legadoCount ? SourceFormat.Yiciyuan : SourceFormat.Legado;
 }
 
 // 获取源格式的显示名称
 export function getSourceFormatLabel(format: SourceFormat): string {
+  if(format===SourceFormat.Xiangse)return '香色闺阁'
+  if(format===SourceFormat.Unknown)return '未识别'
   return format === SourceFormat.Yiciyuan ? '异次元' : 'Legado';
 }

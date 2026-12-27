@@ -256,6 +256,8 @@ testSingleConversion();
 testIdempotency();
 const isValid = testConversionValidity();
 const isRestrictionValid = testNonImageSourceRestriction();
+test('书源转换',()=>expect(isValid).toBe(true))
+test('限制非图片转换',()=>expect(isRestrictionValid).toBe(true))
 
 console.log('\n========================================');
 console.log('测试结果:');
