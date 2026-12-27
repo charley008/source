@@ -211,6 +211,6 @@ MIT
 - **阅读书源** 改进 XPath 列表、正则替换与 JS 解析。搜索和发现支持指定页码、连续测试、重复页检测及调整解析上限。
 - **错误排查** 保留 HTTP 失败响应，并提示重定向导致 POST 请求体丢失的情况。
 
-从 [v0.2.0 发布页](https://github.com/charley008/source/releases/tag/v0.2.0) 选择 Windows x64 安装包或免安装版。免安装版请完整解压，再运行 SourceDebug.exe。
+从 [v0.2.0 发布页](https://github.com/charley008/source/releases/tag/v0.2.0) 下载 Windows x64 免安装版。完整解压 ZIP 后运行 `SourceDebug.exe`，请保留同目录的资源文件。本分支仅发布 Windows x64 免安装包，macOS 和 Linux 用户可自行从源码构建。
 
 [香色使用说明](docs/香色闺阁.md) · [本分支提交记录](https://github.com/charley008/source/commits/main/)
