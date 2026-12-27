@@ -154,6 +154,7 @@ export type TestMode = 'search' | 'explore' | 'detail' | 'toc' | 'content';
 
 // 测试结果
 export interface TestResult {
+  diagnosis?: import('../lib/diagnosis').Diagnosis;
   page?: number;
   matchedCount?: number;
   success: boolean;

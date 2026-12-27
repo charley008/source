@@ -1,3 +1,4 @@
+import { diagnose } from '../lib/diagnosis';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
@@ -539,6 +540,7 @@ export const useBookSourceStore = create<BookSourceState>()(
       type DebugResult = {
         success: boolean;
         logs?: Array<{
+          issue?: { field: string; error?: string };
           level: 'info' | 'success' | 'warning' | 'error';
           category: LogCategory;
           message: string;
@@ -622,6 +624,14 @@ export const useBookSourceStore = create<BookSourceState>()(
           }
         }
 
+        if (pageArgs.length) {
+          testResultData.diagnosis = diagnose(
+            state.testMode,
+            result.requestResult?.body || '',
+            result.imageUrls?.length ? result.imageUrls : result.parsedItems,
+            result.logs?.flatMap(log => log.issue ? [log.issue] : []) || [],
+          );
+        }
         set({ testResult: testResultData });
 
         const itemCount = result.imageUrls?.length || 
@@ -629,9 +639,9 @@ export const useBookSourceStore = create<BookSourceState>()(
         const itemType = result.imageUrls?.length ? '张图片' : '条数据';
 
         get().addLog({
-          level: 'success',
+          level: testResultData.diagnosis?.level || 'success',
           category: 'parse',
-          message: `测试完成，解析到 ${itemCount} ${itemType}`,
+          message: testResultData.diagnosis?.message || `测试完成，解析到 ${itemCount} ${itemType}`,
         });
       } else {
         const response = result.requestResult;

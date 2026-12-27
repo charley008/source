@@ -666,7 +666,8 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
   const results: any[] = [];
 
   // 解析规则：选择器@属性 或 选择器##正则
-  let fullRule = rule;
+  const explicitCss = /^@css:/i.test(rule);
+  let fullRule = rule.replace(/^@css:/i, '').trim();
   let regex: RegExp | null = null;
   let replaceStr = '';
 
@@ -675,11 +676,7 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
     const parts = fullRule.split('##');
     fullRule = parts[0];
     if (parts[1]) {
-      try {
-        regex = new RegExp(parts[1], 'g');
-      } catch {
-        // ignore
-      }
+      regex = new RegExp(parts[1], 'g');
     }
     if (parts[2] !== undefined) {
       replaceStr = parts[2];
@@ -702,7 +699,10 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
     'data-original',
     'data-src',
   ];
-  const parts = fullRule.split('@');
+  // 显式 CSS 仅用最后的 @ 分隔取值方式，保留属性值中的 @。
+  const parts = explicitCss
+    ? fullRule.split(/@(?=[\w:-]+$)/)
+    : fullRule.split('@');
   let attr = 'text';
   let selectorParts: string[] = [];
 
@@ -710,7 +710,7 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
   // 如果只有一个部分且是属性名，则整个规则就是属性
   if (parts.length === 1) {
     const onlyPart = parts[0].toLowerCase();
-    if (attrNames.includes(onlyPart) || onlyPart.startsWith('data-')) {
+    if (!explicitCss && (attrNames.includes(onlyPart) || onlyPart.startsWith('data-'))) {
       attr = parts[0];
       selectorParts = [];
     } else {
@@ -718,7 +718,7 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
     }
   } else if (parts.length > 1) {
     const lastPart = parts[parts.length - 1].toLowerCase();
-    if (attrNames.includes(lastPart) || lastPart.startsWith('data-')) {
+    if (explicitCss || attrNames.includes(lastPart) || lastPart.startsWith('data-')) {
       attr = parts.pop()!;
     }
     selectorParts = parts;
@@ -730,7 +730,9 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
   let elements: cheerio.Cheerio<any>;
   
   // 如果没有选择器，选择根元素的直接子元素（通常是 body 的内容）
-  if (selectorParts.length === 0 || (selectorParts.length === 1 && !selectorParts[0])) {
+  if (explicitCss && selectorParts[0]) {
+    elements = $.root().find(selectorParts[0]);
+  } else if (selectorParts.length === 0 || (selectorParts.length === 1 && !selectorParts[0])) {
     // 尝试获取 body 内容，如果没有 body 则获取所有顶级元素
     const body = $('body');
     if (body.length > 0) {
@@ -760,7 +762,7 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
 
   // 如果选择器没有找到元素，回退到根元素的第一个子元素
   // 这处理了规则和 bookList 相同的情况
-  if (elements.length === 0 && selectorParts.length > 0) {
+  if (!explicitCss && elements.length === 0 && selectorParts.length > 0) {
     const body = $('body');
     if (body.length > 0) {
       const children = body.children();
@@ -810,10 +812,6 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
       value = clone.html() || '';
     } else if (attr === 'outerHtml' || attr === 'all') {
       value = $.html(el);
-    } else if (attr === 'href' || attr === 'src') {
-      const attrValue = $(el).attr(attr) || '';
-      // 处理相对URL
-      value = resolveUrl(attrValue, baseUrl);
     } else {
       value = $(el).attr(attr) || '';
     }
@@ -823,6 +821,14 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
       value = value.replace(regex, replaceStr);
     }
 
+    // Legado 先对原始属性执行替换，再将结果解析为绝对地址。
+    if (value && (attr === 'href' || attr === 'src')) {
+      // 相对地址后可带请求配置，避免 URL 构造器编码 JSON 中的引号。
+      const optionsAt = value.search(/,\s*\{/);
+      value = optionsAt < 0
+        ? resolveUrl(value, baseUrl)
+        : resolveUrl(value.slice(0, optionsAt), baseUrl) + value.slice(optionsAt);
+    }
     if (value) {
       results.push(value);
     }
@@ -835,55 +841,48 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
  * JSONPath 解析
  */
 function parseJson(json: string | object, rule: string): any[] {
-  try {
-    const data = typeof json === 'string' ? JSON.parse(json) : json;
+  const data = typeof json === 'string' ? JSON.parse(json) : json;
 
-    // 移除前缀
-    let path = rule;
-    if (path.startsWith('@json:')) {
-      path = path.substring(6);
-    }
-    if (!path.startsWith('$')) {
-      path = '$.' + path;
-    }
-    // 修复 Legado 风格的 JSONPath
-    path = fixLegadoJsonPath(path);
-
-    const results = JSONPath({ path, json: data, wrap: false });
-    
-    // 如果结果是数组，直接返回；否则包装成数组
-    if (Array.isArray(results)) {
-      return results;
-    }
-    return results !== undefined ? [results] : [];
-  } catch {
-    return [];
+  // 移除前缀
+  let path = rule;
+  if (path.startsWith('@json:')) {
+    path = path.substring(6);
   }
+  if (!path.startsWith('$')) {
+    path = '$.' + path;
+  }
+  // 修复 Legado 风格的 JSONPath
+  path = fixLegadoJsonPath(path);
+
+  const results = JSONPath({ path, json: data, wrap: false });
+
+  // 如果结果是数组，直接返回；否则包装成数组
+  if (Array.isArray(results)) {
+    return results;
+  }
+  return results !== undefined ? [results] : [];
 }
 
 /**
  * 正则表达式解析
  */
 function parseRegex(text: string, rule: string): any[] {
-  try {
-    // 移除前缀
-    let pattern = rule;
-    if (pattern.startsWith(':')) {
-      pattern = pattern.substring(1);
-    }
-
-    const regex = new RegExp(pattern, 'g');
-    const results: string[] = [];
-    let match;
-
-    while ((match = regex.exec(text)) !== null) {
-      results.push(match[1] || match[0]);
-    }
-
-    return results;
-  } catch {
-    return [];
+  // 移除前缀
+  let pattern = rule;
+  if (pattern.startsWith(':')) {
+    pattern = pattern.substring(1);
   }
+
+  const regex = new RegExp(pattern, 'g');
+  const results: string[] = [];
+  let match;
+
+  while ((match = regex.exec(text)) !== null) {
+    results.push(match[1] || match[0]);
+    if (!match[0]) regex.lastIndex++;
+  }
+
+  return results;
 }
 
 // 同一响应的多个字段共用 XPath 文档
@@ -931,12 +930,7 @@ function xpathSelectElements(html: string, expr: string): cheerio.Cheerio<any>[]
   const doc = htmlToXmlDocument(html);
   if (!doc) return [];
 
-  let nodes: unknown;
-  try {
-    nodes = xpath.select(expr, doc as any);
-  } catch {
-    return [];
-  }
+  const nodes: unknown = xpath.select(expr, doc as any);
 
   const list = Array.isArray(nodes) ? nodes : [nodes];
   const serializer = new XMLSerializer();
@@ -979,7 +973,9 @@ function parseXPath(html: string, rule: string, baseUrl: string): any[] {
     // 先把 HTML 规范化为 XML 文档（xmldom 不能直接解析 HTML）
     const doc = htmlToXmlDocument(html);
     if (!doc) {
-      return parseXPathFallback(html, xpathExpr, baseUrl);
+      const fallback = parseXPathFallback(html, xpathExpr, baseUrl);
+      if (!fallback.length) throw xpathError;
+      return fallback;
     }
 
     // 执行 XPath 查询
@@ -1032,8 +1028,7 @@ function parseXPath(html: string, rule: string, baseUrl: string): any[] {
 
     return results;
   } catch (error) {
-    console.error('[XPath] Parse error:', error);
-    return [];
+    throw new Error('XPath · ' + String(error));
   }
 }
 
@@ -2423,8 +2418,7 @@ function executeJs(
     const result = script.runInContext(vmContext, { timeout: 5000 });
     return result;
   } catch (error) {
-    console.error('JS execution error:', error);
-    return null;
+    throw new Error('JavaScript · ' + String(error));
   }
 }
 
@@ -2977,20 +2971,15 @@ export function parseRule(ctx: ParseContext, rule: string): ParseResult {
       const jsCode = jsSuffix.substring(4); // 去掉 @js:
       const jsResults: any[] = [];
       for (const result of results) {
-        try {
-          const jsContext = {
-            result: result,
-            src: ctx.body,
-            baseUrl: ctx.baseUrl,
-            variables: ctx.variables,
-          };
-          const jsResult = executeJs(jsCode, jsContext);
-          if (jsResult !== null && jsResult !== undefined) {
-            jsResults.push(jsResult);
-          }
-        } catch (e) {
-          // JS 执行失败，保留原结果
-          jsResults.push(result);
+        const jsContext = {
+          result: result,
+          src: ctx.body,
+          baseUrl: ctx.baseUrl,
+          variables: ctx.variables,
+        };
+        const jsResult = executeJs(jsCode, jsContext);
+        if (jsResult !== null && jsResult !== undefined) {
+          jsResults.push(jsResult);
         }
       }
       results = jsResults;
@@ -3014,7 +3003,8 @@ export function parseRule(ctx: ParseContext, rule: string): ParseResult {
  */
 export function parseList(
   ctx: ParseContext,
-  rule: string
+  rule: string,
+  onError?: (message: string) => void
 ): cheerio.Cheerio<any>[] | any[] {
   if (!rule || !rule.trim()) return [];
 
@@ -3030,6 +3020,11 @@ export function parseList(
 
     let results: any[] = [];
 
+    if (/^@js:|^<js>/i.test(actualRule)) {
+      onError?.('Unsupported JavaScript list rule');
+      return [];
+    }
+
     // 正则 AllInOne 模式
     if (actualRule.startsWith(':')) {
       const pattern = actualRule.substring(1);
@@ -3042,6 +3037,7 @@ export function parseList(
           item[`$${i}`] = match[i] || '';
         }
         results.push(item);
+        if (!match[0]) regex.lastIndex++;
       }
       return shouldReverse ? results.reverse() : results;
     }
@@ -3051,7 +3047,7 @@ export function parseList(
     if (actualRule.includes('||') && !actualRule.includes('@js:') && !/<js>/i.test(actualRule)) {
       const orRules = actualRule.split('||');
       for (const orRule of orRules) {
-        const orResults = parseList({ ...ctx }, orRule.trim());
+        const orResults = parseList({ ...ctx }, orRule.trim(), onError);
         if (orResults.length > 0) {
           return shouldReverse ? orResults.reverse() : orResults;
         }
@@ -3111,12 +3107,14 @@ export function parseList(
       const ruleElements: cheerio.Cheerio<any>[] = [];
 
       // 使用 selectWithLegadoSyntax 处理复杂选择器
-      const parts = r.split('@');
       let $current = $.root();
-
-      for (const part of parts) {
-        if (!part) continue;
-        $current = selectWithLegadoSyntax($, $current, part);
+      if (/^@css:/i.test(r)) {
+        $current = $current.find(r.slice(5).trim());
+      } else {
+        for (const part of r.split('@')) {
+          if (!part) continue;
+          $current = selectWithLegadoSyntax($, $current, part);
+        }
       }
 
       $current.each((_, el) => {
@@ -3134,7 +3132,8 @@ export function parseList(
     }
 
     return shouldReverse ? results.reverse() : results;
-  } catch {
+  } catch (error) {
+    onError?.(String(error));
     return [];
   }
 }

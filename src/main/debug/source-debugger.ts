@@ -101,6 +101,7 @@ export interface DebugLog {
   category: 'request' | 'parse' | 'field' | 'error';
   message: string;
   details?: string;
+  issue?: { field: string; error?: string };
 }
 
 // 调试结果
@@ -193,6 +194,21 @@ function parseDataUrl(url: string): { data: any; extra?: any } | null {
 export class SourceDebugger {
   private source: BookSource;
   private logs: DebugLog[] = [];
+
+  private checkField(field: string, result: { data?: unknown; error?: string }) {
+    const data = result.data;
+    if (!result.error && (Array.isArray(data) ? data.some(Boolean) : !!data)) return;
+    // 每个字段只记录一次空值和一次异常，避免长目录产生大量重复日志。
+    if (this.logs.some(log => log.issue?.field === field &&
+        !!log.issue.error === !!result.error)) return;
+    this.logs.push({
+      time: new Date().toISOString(),
+      level: result.error ? 'error' : 'warning',
+      category: 'field',
+      message: field + ' · ' + (result.error || '未匹配到值'),
+      issue: { field, error: result.error },
+    });
+  }
   private variables: Record<string, any> = {};
   private initialized: boolean = false;
 
@@ -664,7 +680,8 @@ export class SourceDebugger {
       };
 
       // 解析书籍列表
-      const bookList = parseList(ctx, ruleSearch.bookList || '');
+      const bookList = parseList(ctx, ruleSearch.bookList || '',
+        error => this.checkField('bookList', { error }));
       this.log(
         'info',
         'parse',
@@ -716,7 +733,8 @@ export class SourceDebugger {
               this.getBaseUrl(),
               variables
             );
-            if (result.success && result.data) {
+            this.checkField(field, result);
+            if (result.success && result.data && result.matchCount !== 0) {
               (book as any)[field] = Array.isArray(result.data)
                 ? result.data[0]
                 : result.data;
@@ -747,7 +765,8 @@ export class SourceDebugger {
             this.getBaseUrl(),
             variables
           );
-          if (result.success && result.data) {
+          this.checkField('bookUrl', result);
+          if (result.success && result.data && result.matchCount !== 0) {
             book.bookUrl = Array.isArray(result.data)
               ? result.data[0]
               : result.data;
@@ -770,7 +789,7 @@ export class SourceDebugger {
         }
       }
 
-      this.log('success', 'parse', `第 ${page} 页 · 匹配 ${bookList.length} · 解析 ${parsedBooks.length} · 上限 ${limit}`);
+      this.log(parsedBooks.length ? 'success' : 'warning', 'parse', `第 ${page} 页 · 匹配 ${bookList.length} · 解析 ${parsedBooks.length} · 上限 ${limit}`);
 
       return {
         success: true,
@@ -891,7 +910,8 @@ export class SourceDebugger {
       };
 
       // 解析书籍列表
-      const bookList = parseList(ctx, bookListRule.bookList || '');
+      const bookList = parseList(ctx, bookListRule.bookList || '',
+        error => this.checkField('bookList', { error }));
       this.log(
         'info',
         'parse',
@@ -933,7 +953,8 @@ export class SourceDebugger {
               this.getBaseUrl(),
               variables
             );
-            if (result.success && result.data) {
+            this.checkField(field, result);
+            if (result.success && result.data && result.matchCount !== 0) {
               (book as any)[field] = Array.isArray(result.data)
                 ? result.data[0]
                 : result.data;
@@ -946,7 +967,7 @@ export class SourceDebugger {
         }
       }
 
-      this.log('success', 'parse', `第 ${page} 页 · 匹配 ${bookList.length} · 解析 ${parsedBooks.length} · 上限 ${limit}`);
+      this.log(parsedBooks.length ? 'success' : 'warning', 'parse', `第 ${page} 页 · 匹配 ${bookList.length} · 解析 ${parsedBooks.length} · 上限 ${limit}`);
 
       return {
         success: true,
@@ -1158,7 +1179,8 @@ export class SourceDebugger {
         const rule = ruleBookInfo[field];
         if (rule) {
           const result = parseRule(ctx, rule);
-          if (result.success && result.data) {
+          this.checkField(field, result);
+          if (result.success && result.data && result.matchCount !== 0) {
             (book as any)[field] = Array.isArray(result.data)
               ? result.data[0]
               : result.data;
@@ -1345,7 +1367,8 @@ export class SourceDebugger {
       };
 
       // 解析章节列表
-      const chapterList = parseList(ctx, ruleToc.chapterList || '');
+      const chapterList = parseList(ctx, ruleToc.chapterList || '',
+        error => this.checkField('chapterList', { error }));
       this.log(
         'info',
         'parse',
@@ -1366,7 +1389,8 @@ export class SourceDebugger {
             this.getBaseUrl(),
             this.variables  // 传递变量
           );
-          if (result.success && result.data) {
+          this.checkField('chapterName', result);
+          if (result.success && result.data && result.matchCount !== 0) {
             chapter.name = Array.isArray(result.data)
               ? result.data[0]
               : result.data;
@@ -1381,7 +1405,8 @@ export class SourceDebugger {
             this.getBaseUrl(),
             this.variables  // 传递变量，支持 @get
           );
-          if (result.success && result.data) {
+          this.checkField('chapterUrl', result);
+          if (result.success && result.data && result.matchCount !== 0) {
             chapter.url = Array.isArray(result.data)
               ? result.data[0]
               : result.data;
@@ -1395,6 +1420,7 @@ export class SourceDebugger {
             ruleToc.isVolume,
             this.getBaseUrl()
           );
+          this.checkField('isVolume', result);
           chapter.isVolume = result.success && !!result.data;
         }
 
@@ -1415,7 +1441,7 @@ export class SourceDebugger {
       // 统计信息
       const withUrl = chapters.filter(ch => ch.url).length;
       const withName = chapters.filter(ch => ch.name).length;
-      this.log('success', 'parse', `成功解析 ${chapters.length} 个章节 (有名称: ${withName}, 有链接: ${withUrl})`);
+      this.log(chapters.length ? 'success' : 'warning', 'parse', `解析到 ${chapters.length} 个章节 (有名称: ${withName}, 有链接: ${withUrl})`);
 
       return {
         success: true,
@@ -1551,7 +1577,8 @@ export class SourceDebugger {
       let content = '';
       if (ruleContent.content) {
         const result = parseRule(ctx, ruleContent.content);
-        if (result.success && result.data) {
+        if (result.error) this.checkField('content', result);
+        if (result.success && result.data && result.matchCount !== 0) {
           if (Array.isArray(result.data)) {
             // 过滤空值并合并
             content = result.data.filter(Boolean).join('\n');

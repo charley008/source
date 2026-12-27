@@ -742,6 +742,15 @@ export function DebugPanel() {
               )}
             </Group>
 
+            {testResult?.diagnosis && (
+              <Paper withBorder px="sm" py={6} mb="xs" role="status">
+                <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}
+                  c={{ success: 'teal', warning: 'orange', error: 'red' }[testResult.diagnosis.level]}>
+                  {testResult.diagnosis.message}
+                </Text>
+              </Paper>
+            )}
+
             {/* 请求详情展开 */}
             <Collapse in={showRequestInfo && !!testResult}>
               <Paper withBorder p="sm" mb="sm" bg={colorScheme === 'dark' ? 'dark.6' : 'gray.0'}>
