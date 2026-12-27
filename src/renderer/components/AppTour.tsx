@@ -48,7 +48,7 @@ const StepContent = ({ step }: { step: number }) => {
         <Text size="sm">• 点击 <strong>+</strong> 新建书源</Text>
         <Text size="sm">• 点击 <strong>📂</strong> 导入 JSON 文件</Text>
         <Text size="sm">• 点击书源名称切换编辑</Text>
-        <Text size="sm">• 点击 <strong>全部保存</strong> 保存到文件</Text>
+        <Text size="sm">• 点击顶部保存按钮另存当前书源</Text>
       </Stack>
     </Stack>,
     // Step 2: 图源转化
@@ -157,7 +157,7 @@ const StepContent = ({ step }: { step: number }) => {
       <Stack gap={4}>
         <Text size="sm">• <strong>Ctrl+S</strong> 快速保存当前书源</Text>
         <Text size="sm">• 点击此按钮保存到内存/文件</Text>
-        <Text size="sm">• 右下角「全部保存」批量导出</Text>
+        <Text size="sm">• 按 Ctrl+S 另存当前书源</Text>
       </Stack>
     </Stack>,
   ];

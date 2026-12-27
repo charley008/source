@@ -1,14 +1,13 @@
+import { withValidConfig } from '../../shared/xiangse';
 import { useState, useMemo } from 'react';
 import {
   Box,
   Group,
-  Stack,
   Text,
   TextInput,
   Button,
   ActionIcon,
   Badge,
-  ScrollArea,
   Menu,
   Tooltip,
   useMantineColorScheme,
@@ -18,7 +17,6 @@ import {
   IconSearch,
   IconPlus,
   IconFolderOpen,
-  IconDeviceFloppy,
   IconDotsVertical,
   IconTrash,
   IconCopy,
@@ -26,9 +24,56 @@ import {
   IconCircleCheck,
 } from '@tabler/icons-react';
 import { useBookSourceStore } from '../stores/bookSourceStore';
-import { detectSourceFormat, SourceFormat, getSourceFormatLabel } from '../types';
+import { detectSourceFormat, SourceFormat } from '../types';
 
-export function SourceSidebar() {
+import { Doc, Dict, pretty } from '../../shared/xiangse';
+import { download, load, storage } from './sourceFiles';
+type XSControls = {
+  docs: Doc[];
+  selected: string;
+  name: string;
+  data?: Dict;
+  create: () => void;
+  open: () => void;
+  remove: (doc: Doc, k: string) => void;
+  msg: (text: string) => void;
+  leave: () => boolean;
+  close: () => void;
+  select: (id: string, verify: boolean) => void;
+};
+export function SourceSidebar({ xs }: { xs?: XSControls }) {
+  const [library, setLibrary] = useState(() =>
+    xs ? { docs: [] as Doc[], selected: '' } : load(),
+  );
+  const docs = xs?.docs ?? library.docs;
+  const msg = (text: string) => {
+    if (!text) return;
+    if (xs) xs.msg(text);
+    else notifications.show({ message: text });
+  };
+  function drop(doc: Doc, k: string) {
+    if (xs) return xs.remove(doc, k);
+    if (!confirm('从本机删除「' + k + '」？')) return;
+    const copy = { ...doc, ids: { ...doc.ids }, data: { ...doc.data } };
+    delete copy.ids[k];
+    delete copy.data[k];
+    const list = docs
+      .map((d) => (d === doc ? copy : d))
+      .filter((d) => Object.keys(d.ids).length);
+    const next = {
+      docs: list,
+      selected:
+        library.selected === doc.ids[k]
+          ? Object.values(list[0]?.ids || {})[0] || ''
+          : library.selected,
+    };
+    try {
+      localStorage.setItem(storage, JSON.stringify(next));
+      setLibrary(next);
+    } catch (e) {
+      msg(String(e));
+    }
+  }
   const {
     sources,
     activeSourceId,
@@ -36,8 +81,8 @@ export function SourceSidebar() {
     createSource,
     importSources,
     deleteSource,
-    saveToFile,
-    loadedFilePath,
+    isModified,
+    runTestWithParams,
   } = useBookSourceStore();
 
   const { colorScheme } = useMantineColorScheme();
@@ -48,21 +93,33 @@ export function SourceSidebar() {
     if (!searchQuery.trim()) {
       return sources;
     }
-    const query = searchQuery.toLowerCase();
+    const query = searchQuery.trim().toLowerCase();
     return sources.filter(
       (s) =>
         (s.bookSourceName || '').toLowerCase().includes(query) ||
-        (s.bookSourceUrl || '').toLowerCase().includes(query)
+        (s.bookSourceUrl || '').toLowerCase().includes(query),
     );
   }, [sources, searchQuery]);
 
   // 新建书源
   const handleCreate = () => {
-    createSource();
+    if (xs) return xs.create();
+    if (!isModified || confirm('放弃未保存的修改？')) createSource();
   };
 
   // 导入书源
-  const handleImport = () => {
+  const handleImport = async () => {
+    if (xs) return xs.open();
+    if (isModified && !confirm('放弃未保存的修改？')) return;
+    if (window.fileApi) {
+      const r = await window.fileApi.openFile();
+      if (!r.canceled && (!r.content || !importSources(r.content)))
+        notifications.show({
+          message: r.error || '未识别书源格式',
+          color: 'red',
+        });
+      return;
+    }
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json';
@@ -89,73 +146,73 @@ export function SourceSidebar() {
     input.click();
   };
 
-  // 复制书源
-  const handleCopy = (url: string) => {
-    const source = sources.find((s) => s.bookSourceUrl === url);
-    if (source) {
-      navigator.clipboard.writeText(JSON.stringify(source, null, 2));
-      notifications.show({
-        message: '已复制到剪贴板',
-        color: 'teal',
-      });
-    }
-  };
-
-  // 导出书源
-  const handleExport = (url: string) => {
-    const source = sources.find((s) => s.bookSourceUrl === url);
-    if (source) {
-      const blob = new Blob([JSON.stringify(source, null, 2)], {
-        type: 'application/json',
-      });
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = `${source.bookSourceName || 'source'}.json`;
-      a.click();
-      URL.revokeObjectURL(blobUrl);
-    }
-  };
-
-  // 删除书源
-  const handleDelete = (url: string) => {
-    if (confirm('确定要删除这个书源吗？此操作不可恢复。')) {
-      deleteSource(url);
-      notifications.show({
-        message: '书源已删除',
-        color: 'teal',
-      });
-    }
-  };
-
-  // 全部保存
-  const handleSaveAll = async () => {
-    if (sources.length === 0) {
-      notifications.show({
-        message: '没有书源需要保存',
-        color: 'blue',
-      });
-      return;
-    }
-
-    const result = await saveToFile();
-    if (result) {
-      notifications.show({
-        title: '保存成功',
-        message: loadedFilePath 
-          ? `已保存 ${sources.length} 个书源到: ${loadedFilePath}`
-          : `已保存 ${sources.length} 个书源`,
-        color: 'teal',
-      });
-    } else {
-      notifications.show({
-        title: '保存失败',
-        message: '请检查文件权限或选择保存位置',
-        color: 'red',
-      });
-    }
-  };
-
+  const query = searchQuery.trim().toLowerCase();
+  const rows = docs
+    .flatMap((d) =>
+      Object.entries(d.ids).map(([k, id]) => {
+        const active = xs?.selected === id;
+        const label = active && xs ? xs.name : k;
+        const data = active ? xs?.data : d.data[k];
+        return {
+          key: id,
+          label,
+          url: String(data?.sourceUrl || ''),
+          active,
+          color: 'teal',
+          format: '香色',
+          enabled: !['false', '0'].includes(String(data?.enable)),
+          payload: data ? { [label]: withValidConfig(data) } : null,
+          select: (verify = false) => {
+            if (xs) xs.select(id, verify);
+            else
+              window.dispatchEvent(
+                new CustomEvent('open-xs', {
+                  detail: { sidebarId: id, sidebarVerify: verify },
+                }),
+              );
+          },
+          remove: () => drop(d, k),
+        };
+      }),
+    )
+    .filter((r) => (r.label + ' ' + r.url).toLowerCase().includes(query));
+  const entries = [
+    ...rows,
+    ...filteredSources.map((source) => {
+      const url = source.bookSourceUrl;
+      const f = detectSourceFormat(source),
+        other = f === SourceFormat.Yiciyuan;
+      return {
+        key: 'legacy:' + url,
+        url,
+        label: source.bookSourceName || '未命名书源',
+        active: !xs && activeSourceId === url,
+        color: other ? 'grape' : 'blue',
+        format: other ? '异次元' : f === SourceFormat.Legado ? '阅读' : '其他',
+        enabled: other
+          ? (source as any).enable
+          : 'enabled' in source && source.enabled,
+        payload: source,
+        select: (verify = false) => {
+          if (xs && !xs.leave()) return;
+          if (activeSourceId !== url) {
+            if (isModified && !confirm('放弃阅读编辑器的未保存修改？')) return;
+            selectSource(url);
+          }
+          xs?.close();
+          if (verify)
+            void runTestWithParams(
+              'search',
+              useBookSourceStore.getState().testInput.trim() || '测试',
+            );
+        },
+        remove: () => {
+          if (confirm('确定删除「' + source.bookSourceName + '」？'))
+            deleteSource(url);
+        },
+      };
+    }),
+  ];
   return (
     <Box
       h="100%"
@@ -163,7 +220,8 @@ export function SourceSidebar() {
         display: 'flex',
         flexDirection: 'column',
         borderRight: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`,
-        backgroundColor: colorScheme === 'dark' ? theme.colors.dark[7] : theme.white,
+        backgroundColor:
+          colorScheme === 'dark' ? theme.colors.dark[7] : theme.white,
       })}
     >
       {/* 标题 */}
@@ -175,8 +233,13 @@ export function SourceSidebar() {
           borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`,
         })}
       >
-        <Text size="sm" fw={600}>书源管理</Text>
-        <Badge size="sm" variant="light">{sources.length}</Badge>
+        <Text size="sm" fw={600}>
+          书源管理
+        </Text>
+        <Badge size="sm" variant="light">
+          {sources.length +
+            docs.reduce((n, d) => n + Object.keys(d.ids).length, 0)}
+        </Badge>
       </Group>
 
       {/* 搜索框 */}
@@ -196,121 +259,83 @@ export function SourceSidebar() {
       </Box>
 
       {/* 书源列表 */}
-      <ScrollArea style={{ flex: 1 }}>
-        <Box p="xs">
-          {filteredSources.length > 0 ? (
-            <Stack gap={4}>
-              {filteredSources.map((source) => (
-                <Group
-                  key={source.bookSourceUrl}
-                  px="sm"
-                  py="xs"
-                  gap="xs"
-                  wrap="nowrap"
-                  style={(theme) => ({
-                    cursor: 'pointer',
-                    borderRadius: theme.radius.sm,
-                    backgroundColor:
-                      activeSourceId === source.bookSourceUrl
-                        ? colorScheme === 'dark'
-                          ? theme.colors.teal[9] + '20'
-                          : theme.colors.teal[0]
-                        : 'transparent',
-                    '&:hover': {
-                      backgroundColor: colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[0],
-                    },
-                  })}
-                  onClick={() => selectSource(source.bookSourceUrl)}
+      <Box style={{ flex: 1, minHeight: 0, overflowY: 'auto' }} p="xs">
+        {entries.map((r) => (
+          <div key={r.key} className="xs-source" aria-current={r.active}>
+            <button title={r.label + ' · ' + r.url} onClick={() => r.select()}>
+              <Badge size="xs" color={r.color} variant="light">
+                {r.format}
+              </Badge>
+              <span className="xs-dot" data-off={!r.enabled} />
+              <span className="xs-name">{r.label}</span>
+            </button>
+            <Menu position="bottom-end" withinPortal>
+              <Menu.Target>
+                <ActionIcon
+                  variant="subtle"
+                  size="sm"
+                  aria-label={r.label + ' 书源操作'}
                 >
-                  {/* 源格式标签 */}
-                  {(() => {
-                    const format = detectSourceFormat(source);
-                    const isYiciyuan = format === SourceFormat.Yiciyuan;
-                    return (
-                      <Badge
-                        size="xs"
-                        variant="light"
-                        color={isYiciyuan ? 'grape' : 'blue'}
-                        style={{ flexShrink: 0 }}
-                      >
-                        {isYiciyuan ? '异次元' : 'Legado'}
-                      </Badge>
-                    );
-                  })()}
-                  {/* 启用状态指示器 */}
-                  <Box
-                    w={8}
-                    h={8}
-                    style={(theme) => {
-                      // 根据源格式检查启用状态
-                      const format = detectSourceFormat(source);
-                      const isEnabled = format === SourceFormat.Yiciyuan
-                        ? (source as any).enable
-                        : (source as any).enabled;
-                      return {
-                        flexShrink: 0,
-                        borderRadius: '50%',
-                        backgroundColor: isEnabled ? theme.colors.green[6] : theme.colors.red[6],
-                      };
-                    }}
-                  />
-                  <Text
-                    size="sm"
-                    style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    c={activeSourceId === source.bookSourceUrl ? 'teal' : undefined}
-                  >
-                    {source.bookSourceName || '未命名书源'}
-                  </Text>
-                  <Menu position="bottom-end" withinPortal>
-                    <Menu.Target>
-                      <ActionIcon
-                        variant="subtle"
-                        size="sm"
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ opacity: 0.5 }}
-                        onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')}
-                        onMouseLeave={(e) => (e.currentTarget.style.opacity = '0.5')}
-                      >
-                        <IconDotsVertical size={16} />
-                      </ActionIcon>
-                    </Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Item
-                        leftSection={<IconCopy size={14} />}
-                        onClick={() => handleCopy(source.bookSourceUrl)}
-                      >
-                        复制书源
-                      </Menu.Item>
-                      <Menu.Item
-                        leftSection={<IconDownload size={14} />}
-                        onClick={() => handleExport(source.bookSourceUrl)}
-                      >
-                        导出书源
-                      </Menu.Item>
-                      <Menu.Item leftSection={<IconCircleCheck size={14} />}>
-                        在线验证
-                      </Menu.Item>
-                      <Menu.Divider />
-                      <Menu.Item
-                        color="red"
-                        leftSection={<IconTrash size={14} />}
-                        onClick={() => handleDelete(source.bookSourceUrl)}
-                      >
-                        删除书源
-                      </Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
-                </Group>
-              ))}
-            </Stack>
-          ) : (
-            <Box py="xl" ta="center">
-              <Text size="sm" c="dimmed" mb="md">暂无书源</Text>
-              <Button size="xs" onClick={handleCreate}>创建书源</Button>
-            </Box>
-          )}
-        </Box>
-      </ScrollArea>
+                  <IconDotsVertical size={16} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item
+                  disabled={!r.payload}
+                  leftSection={<IconCopy size={14} />}
+                  onClick={() =>
+                    navigator.clipboard
+                      .writeText(pretty(r.payload))
+                      .then(() => msg('已复制到剪贴板'))
+                      .catch((e) => msg(String(e)))
+                  }
+                >
+                  复制书源
+                </Menu.Item>
+                <Menu.Item
+                  disabled={!r.payload}
+                  leftSection={<IconDownload size={14} />}
+                  onClick={() =>
+                    download(
+                      r.payload,
+                      r.label.replace(/[\\/:*?"<>|]/g, '_') + '.json',
+                    )
+                      .then(msg)
+                      .catch((e) => msg(String(e)))
+                  }
+                >
+                  导出书源
+                </Menu.Item>
+                <Menu.Item
+                  disabled={!r.payload}
+                  leftSection={<IconCircleCheck size={14} />}
+                  onClick={() => r.select(true)}
+                >
+                  在线验证
+                </Menu.Item>
+                <Menu.Divider />
+                <Menu.Item
+                  color="red"
+                  leftSection={<IconTrash size={14} />}
+                  onClick={r.remove}
+                >
+                  删除书源
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          </div>
+        ))}
+        {!entries.length && (
+          <Box py="xl" ta="center">
+            <Text size="sm" c="dimmed" mb="md">
+              {query ? '没有匹配的书源' : '暂无书源'}
+            </Text>
+            <Button size="xs" onClick={handleCreate}>
+              创建书源
+            </Button>
+          </Box>
+        )}
+      </Box>
 
       {/* 底部工具栏 */}
       <Group
@@ -322,19 +347,24 @@ export function SourceSidebar() {
       >
         <Group gap="xs">
           <Tooltip label="新建书源">
-            <ActionIcon variant="subtle" onClick={handleCreate}>
+            <ActionIcon
+              aria-label="新建书源"
+              variant="subtle"
+              onClick={handleCreate}
+            >
               <IconPlus size={18} />
             </ActionIcon>
           </Tooltip>
           <Tooltip label="导入书源">
-            <ActionIcon variant="subtle" onClick={handleImport}>
+            <ActionIcon
+              aria-label="导入书源"
+              variant="subtle"
+              onClick={handleImport}
+            >
               <IconFolderOpen size={18} />
             </ActionIcon>
           </Tooltip>
         </Group>
-        <Button size="xs" leftSection={<IconDeviceFloppy size={14} />} onClick={handleSaveAll}>
-          全部保存
-        </Button>
       </Group>
     </Box>
   );

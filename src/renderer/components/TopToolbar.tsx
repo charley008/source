@@ -1,3 +1,4 @@
+import {saveActiveSource} from './saveActiveSource';
 import { useState } from 'react';
 import {
   Group,
@@ -57,16 +58,14 @@ export function TopToolbar({
     sources,
     activeSourceId,
     isModified,
-    loadedFilePath,
     createSource,
     importSources,
-    saveCurrentSource,
-    saveToFile,
     clearAllSources,
   } = useBookSourceStore();
 
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
   const { resetTour } = useAppTour();
+  const [formatVersion, refreshFormat]=useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const activeSource = sources.find(
@@ -149,40 +148,7 @@ export function TopToolbar({
     }
   };
 
-  // 保存书源（内存 + 文件）
-  const handleSave = async () => {
-    if (saveCurrentSource()) {
-      // 如果有导入的文件路径，同步保存到文件
-      if (loadedFilePath) {
-        const fileResult = await saveToFile();
-        if (fileResult) {
-          notifications.show({
-            title: '保存成功',
-            message: `书源已保存到: ${loadedFilePath}`,
-            color: 'teal',
-          });
-        } else {
-          notifications.show({
-            title: '内存保存成功',
-            message: '但文件保存失败，请检查文件权限',
-            color: 'yellow',
-          });
-        }
-      } else {
-        notifications.show({
-          title: '保存成功',
-          message: '书源已保存到内存',
-          color: 'teal',
-        });
-      }
-    } else {
-      notifications.show({
-        title: '保存失败',
-        message: '请检查JSON格式',
-        color: 'red',
-      });
-    }
-  };
+  const handleSave = saveActiveSource;
 
   // 清空书源
   const handleClear = () => {
@@ -268,6 +234,7 @@ export function TopToolbar({
         <Divider orientation="vertical" mx={4} />
 
         <Group gap={4}>
+          <Button size="xs" variant="light" color="teal" onClick={()=>window.dispatchEvent(new Event('open-xs'))}>香色闺阁</Button>
           {/* 新建书源下拉菜单 */}
           <Menu position="bottom-start" withinPortal>
             <Menu.Target>
@@ -282,6 +249,7 @@ export function TopToolbar({
             </Menu.Target>
             <Menu.Dropdown>
               <Menu.Label>选择书源格式</Menu.Label>
+              <Menu.Item onClick={()=>window.dispatchEvent(new CustomEvent('open-xs',{detail:{create:true}}))}>香色闺阁 · 文字小说</Menu.Item>
               <Menu.Item onClick={handleCreateLegado}>
                 <Group gap="xs">
                   <Text size="sm" c="blue">Legado 书源</Text>
@@ -351,11 +319,16 @@ export function TopToolbar({
             <Text c="dimmed" size="sm">-</Text>
             {/* 显示源格式标签 */}
             {(() => {
-              const format = detectSourceFormat(activeSource);
+              let format = detectSourceFormat(activeSource);
+              try {format=detectSourceFormat(JSON.parse(useBookSourceStore.getState().sourceCode))}catch{}
+              if(format===SourceFormat.Unknown)return <select key={formatVersion} title="阅读与异次元特征相同或缺失" value={sessionStorage.getItem('legacy-format:'+activeSourceId)||''} onChange={e=>{
+               sessionStorage.setItem('legacy-format:'+activeSourceId,e.target.value)
+               refreshFormat(v=>v+1)
+              }}><option value="">规则特征相同 · 选择格式</option><option value="legado">阅读</option><option value="yiciyuan">异次元</option></select>
               const isYiciyuan = format === SourceFormat.Yiciyuan;
               return (
                 <Text size="sm" c={isYiciyuan ? 'grape' : 'blue'} fw={500}>
-                  [{isYiciyuan ? '异次元' : 'Legado'}]
+                  [{getSourceFormatLabel(format)}]
                 </Text>
               );
             })()}

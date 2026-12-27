@@ -1,3 +1,4 @@
+import { useDebuggerLayout, rows } from './useDebuggerLayout';
 import { useState, useCallback, useEffect } from 'react';
 import { Box } from '@mantine/core';
 import { Allotment } from 'allotment';
@@ -9,13 +10,25 @@ import { DebugPanel } from './DebugPanel';
 import { DebugConsole } from './DebugConsole';
 import { AIChatPanel } from './AIChatPanel';
 
-export function MainLayout() {
+import {Xiangse} from './Xiangse'
+import type {Dict} from '../../shared/xiangse'
+export function MainLayout(){
+ const [xs,setXS]=useState<Dict|null>(null)
+ useEffect(()=>{
+ const show=(e:Event)=>setXS((e as CustomEvent).detail||{})
+ window.addEventListener('open-xs',show)
+ return ()=>window.removeEventListener('open-xs',show)
+ },[])
+ return xs?<Xiangse initial={xs} close={()=>setXS(null)}/>:<LegacyLayout/>
+}
+function LegacyLayout() {
   // 面板折叠状态
   const [isLeftCollapsed, setIsLeftCollapsed] = useState(false);
   const [isRightCollapsed, setIsRightCollapsed] = useState(false);
   const [isBottomCollapsed, setIsBottomCollapsed] = useState(false);
   const [isAICollapsed, setIsAICollapsed] = useState(false);
 
+  const columns = useDebuggerLayout(!isAICollapsed, !isLeftCollapsed, !isRightCollapsed);
   // 保存折叠前的尺寸
   const [savedLeftSize, setSavedLeftSize] = useState(250);
   const [savedRightSize, setSavedRightSize] = useState(320);
@@ -109,10 +122,10 @@ export function MainLayout() {
 
       {/* 主内容区 */}
       <Box style={{ flex: 1, overflow: 'hidden' }}>
-        <Allotment vertical>
+        <Allotment vertical defaultSizes={rows}>
           {/* 上部分：三栏布局 */}
           <Allotment.Pane minSize={200}>
-            <Allotment>
+            <Allotment {...columns}>
               {/* 左侧边栏：书源列表 */}
               <Allotment.Pane
                 minSize={0}
@@ -125,7 +138,7 @@ export function MainLayout() {
               </Allotment.Pane>
 
               {/* 中央编辑区：代码编辑器 */}
-              <Allotment.Pane minSize={300}>
+              <Allotment.Pane minSize={235} preferredSize="24.8%">
                 <Box h="100%" data-tour="editor">
                   <CodeEditor />
                 </Box>

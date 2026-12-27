@@ -202,12 +202,12 @@ function smartTrimJson(data: any, maxLength: number): string {
   return JSON.stringify(data, null, 2).slice(0, maxLength);
 }
 
-export function AIChatPanel() {
+export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',
       role: 'assistant',
-      content: '你好！我是书源助手，可以帮你：\n\n• 分析网页结构，生成书源规则\n• 解答书源编写问题\n• 调试和优化现有规则\n\n请输入网址或描述你的需求。',
+      content: xiangse?'我可以帮你排查香色规则、XPath 和分页问题。请粘贴需要分析的脱敏片段。只在你发送时提交对话，不自动附带书源、响应或日志。':'你好！我是书源助手，可以帮你：\n\n• 分析网页结构，生成书源规则\n• 解答书源编写问题\n• 调试和优化现有规则\n\n请输入网址或描述你的需求。',
       timestamp: new Date(),
     },
   ]);
@@ -356,7 +356,7 @@ export function AIChatPanel() {
       const state = useBookSourceStore.getState();
       let finalUserInput = userInput;
       
-      if (state.aiAnalysisEnabled && state.testResult?.rawResponse) {
+      if (!xiangse && state.aiAnalysisEnabled && state.testResult?.rawResponse) {
         const activeSource = state.sources.find(s => s.bookSourceUrl === state.activeSourceId);
         // 根据源格式提取规则信息
         const sourceInfo = activeSource ? JSON.stringify({
@@ -379,7 +379,7 @@ export function AIChatPanel() {
         finalUserInput = `${userInput}\n\n---\n【附加数据：规则测试结果】\n测试模式：${state.testMode}\n当前书源规则：\n${sourceInfo}\n\n${trimmedResponse}\n---`;
       }
 
-      const result = await window.aiApi.chatWithKnowledge(finalUserInput, pageContent || undefined, chatHistory);
+      const result = xiangse ? await window.aiApi.chat([{role:"system",content:"你是香色闺阁原生文字书源调试助手。按动作、请求、字段路径和命中数定位问题，区分推断和实测。"},...chatHistory.slice(1),{role:"user",content:userInput}]) : await window.aiApi.chatWithKnowledge(finalUserInput, pageContent || undefined, chatHistory);
 
       if (result.success && result.content) {
         const aiResponse: Message = {
@@ -391,7 +391,7 @@ export function AIChatPanel() {
         };
         setMessages((prev) => [...prev, aiResponse]);
         
-        const createResult = extractAndCreateBookSource(result.content);
+        const createResult = xiangse ? {created:false,name:""} : extractAndCreateBookSource(result.content);
         if (createResult.created) {
           setMessages((prev) => [...prev, {
             id: (Date.now() + 2).toString(),
@@ -643,7 +643,7 @@ export function AIChatPanel() {
           
           <Group justify="space-between" mt="xs">
             <Group gap="xs">
-              <Popover opened={showUrlPopover} onChange={setShowUrlPopover} position="top-start">
+              {!xiangse&&<Popover opened={showUrlPopover} onChange={setShowUrlPopover} position="top-start">
                 <Popover.Target>
                   <ActionIcon
                     variant={analyzeUrl ? 'light' : 'subtle'}
@@ -665,7 +665,7 @@ export function AIChatPanel() {
                     />
                   </Stack>
                 </Popover.Dropdown>
-              </Popover>
+              </Popover>}
 
               {analyzeUrl && (
                 <Badge
