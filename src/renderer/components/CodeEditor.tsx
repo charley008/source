@@ -1,3 +1,4 @@
+import {saveActiveSource} from './saveActiveSource';
 import { useCallback, useRef, useState } from 'react';
 import {
   Box,
@@ -57,7 +58,6 @@ export function CodeEditor() {
     sourceCode,
     activeSourceId,
     updateSourceCode,
-    saveCurrentSource,
     createSource,
     editorViewMode,
     setEditorViewMode,
@@ -93,7 +93,7 @@ export function CodeEditor() {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.ctrlKey && e.key === 's') {
       e.preventDefault();
-      saveCurrentSource();
+      void saveActiveSource();
     }
     if (e.ctrlKey && e.key === 'b') {
       e.preventDefault();

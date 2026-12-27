@@ -101,6 +101,7 @@ export function DebugPanel() {
 
   // 解析发现分类列表（支持 JS 动态规则）
   useEffect(() => {
+    let stale=false;
     const parseCategories = async () => {
       // 获取当前书源
       let currentSource: any = null;
@@ -109,7 +110,7 @@ export function DebugPanel() {
           currentSource = JSON.parse(sourceCode);
         }
       } catch {
-        currentSource = sources.find(s => s.bookSourceUrl === activeSourceId);
+        currentSource = null;
       }
 
       if (!currentSource) {
@@ -134,6 +135,7 @@ export function DebugPanel() {
         setIsLoadingCategories(true);
         try {
           const result = await window.debugApi?.parseExploreCategories(currentSource);
+          if(stale)return;
           if (result?.success && result?.categories) {
             // 去重：使用 Set 记录已出现的 value
             const seenValues = new Set<string>();
@@ -225,6 +227,7 @@ export function DebugPanel() {
     };
 
     parseCategories();
+    return ()=>{stale=true};
   }, [sourceCode, sources, activeSourceId]);
 
   // 辅助函数：转换分类为 Mantine Select 格式
@@ -283,7 +286,7 @@ export function DebugPanel() {
     } catch {
       // ignore
     }
-    return sources.find(s => s.bookSourceUrl === activeSourceId);
+    return null;
   }, [sourceCode, sources, activeSourceId]);
 
   // 检查登录状态

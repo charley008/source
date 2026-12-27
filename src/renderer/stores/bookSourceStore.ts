@@ -9,11 +9,13 @@ import type {
   LogCategory,
   ThemeMode,
   YiciyuanSource,
-  AnySource,
+  LegacySource as AnySource,
 } from '../types';
 import { BookSourceType, SourceFormat, detectSourceFormat, getSourceFormatLabel } from '../types';
 import { createDefaultYiciyuanSource } from '../lib/yiciyuanSourceEditConfig';
 
+import {parseDraft,isPackage} from '../../shared/xiangse'
+let runId=0
 // 本地存储 key
 const STORAGE_KEY = 'book-source-store';
 
@@ -92,6 +94,7 @@ const createDefaultSource = (): BookSource => ({
 // 声明全局 fileApi
 declare global {
   interface Window {
+    xsApi:import('../../main/preload').XSApi;
     fileApi?: {
       saveSourceToFile: (filePath: string, content: string) => Promise<{ success: boolean; error?: string }>;
       selectSavePath: (defaultPath?: string) => Promise<{ success: boolean; filePath?: string; error?: string }>;
@@ -275,7 +278,7 @@ export const useBookSourceStore = create<BookSourceState>()(
   },
 
   updateSourceCode: (code: string) => {
-    set({ sourceCode: code, isModified: true });
+    set({ sourceCode: code, isModified: true,testResult:null,isLoading:false });
   },
 
   saveCurrentSource: () => {
@@ -283,7 +286,8 @@ export const useBookSourceStore = create<BookSourceState>()(
     if (!state.activeSourceId) return false;
 
     try {
-      const parsed = JSON.parse(state.sourceCode) as BookSource;
+      const parsed = parseDraft(state.sourceCode) as BookSource;
+      if(!parsed.bookSourceUrl||isPackage(parsed))return false;
       const sources = [...state.sources];
 
       if (state.activeSourceId.startsWith('temp://')) {
@@ -337,24 +341,22 @@ export const useBookSourceStore = create<BookSourceState>()(
     });
   },
 
-  // 保存到文件（同步保存到导入的外部文件）
+  // 仅保存当前草稿，导入文件可能含有其他书源，不能隐式覆盖。
   saveToFile: async () => {
-    const state = get();
-    if (!state.loadedFilePath) {
-      // 如果没有导入的文件路径，让用户选择保存位置
-      if (!window.fileApi) return false;
-      const result = await window.fileApi.selectSavePath();
-      if (!result.success || !result.filePath) return false;
-      set({ loadedFilePath: result.filePath });
-    }
-
-    const filePath = get().loadedFilePath;
-    if (!filePath || !window.fileApi) return false;
-
-    // 保存所有书源到文件
-    const content = JSON.stringify(state.sources, null, 2);
-    const result = await window.fileApi.saveSourceToFile(filePath, content);
-    return result.success;
+    const {activeSourceId,sourceCode}=get();
+    if(!activeSourceId||!window.fileApi)return false;
+    const source=parseDraft(sourceCode);
+    if(!source?.bookSourceUrl||isPackage(source))throw Error('请检查书源 URL 和 JSON 格式');
+    if(get().sources.some(s=>s.bookSourceUrl===source.bookSourceUrl&&s.bookSourceUrl!==activeSourceId))throw Error('该地址已被其他书源使用');
+    const name=String(source.bookSourceName||'booksource').replace(/[\\/:*?"<>|]/g,'_');
+    const path=await window.fileApi.selectSavePath(name+'.json');
+    if(path.error)throw Error(path.error);
+    if(!path.success||!path.filePath)return false;
+    if(!/\.json$/i.test(path.filePath))throw Error('请选择 JSON 文件');
+    const result=await window.fileApi.saveSourceToFile(path.filePath,JSON.stringify([source],null,2));
+    if(!result.success)throw Error(result.error||'文件保存失败');
+    if(get().activeSourceId===activeSourceId&&get().sourceCode===sourceCode)get().saveCurrentSource();
+    return true;
   },
 
   importSources: (jsonStr: string, filePath?: string) => {
@@ -369,7 +371,9 @@ export const useBookSourceStore = create<BookSourceState>()(
         data = JSON.parse(cleaned);
       }
 
+      if(isPackage(data)){window.dispatchEvent(new CustomEvent('open-xs',{detail:data}));return 1}
       const newSources: BookSource[] = Array.isArray(data) ? data : [data];
+      if(!newSources.length||newSources.some(s=>!s?.bookSourceUrl||isPackage(s)))return 0;
       const state = get();
       const sources = [...state.sources];
 
@@ -439,6 +443,7 @@ export const useBookSourceStore = create<BookSourceState>()(
   runTest: async () => {
     const state = get();
     if (!state.testInput.trim()) return;
+    const token=++runId;
 
     const activeSource = state.sources.find(
       (s) => s.bookSourceUrl === state.activeSourceId
@@ -478,11 +483,12 @@ export const useBookSourceStore = create<BookSourceState>()(
         throw new Error('调试API不可用，请在Electron环境中运行');
       }
 
-      let currentSource: AnySource;
-      try {
-        currentSource = JSON.parse(state.sourceCode);
-      } catch {
-        currentSource = activeSource;
+      const currentSource = parseDraft(state.sourceCode);
+      if(!currentSource?.bookSourceUrl||isPackage(currentSource)) throw Error('格式不匹配，请选择对应调试器');
+      if(detectSourceFormat(currentSource)===SourceFormat.Unknown){
+        const format=sessionStorage.getItem('legacy-format:'+state.activeSourceId)
+        if(!format)throw Error('阅读与异次元特征数量相同，请在顶部选择格式')
+        currentSource.__debugFormat=format
       }
 
       type DebugResult = {
@@ -521,6 +527,7 @@ export const useBookSourceStore = create<BookSourceState>()(
           throw new Error(`未知的测试模式: ${state.testMode}`);
       }
 
+      if(token!==runId)return;
       if (result.logs && Array.isArray(result.logs)) {
         for (const log of result.logs) {
           get().addLog({
@@ -595,6 +602,7 @@ export const useBookSourceStore = create<BookSourceState>()(
         });
       }
     } catch (error) {
+      if(token!==runId)return;
       set({ testResult: { success: false, error: String(error) } });
       get().addLog({
         level: 'error',
@@ -602,7 +610,7 @@ export const useBookSourceStore = create<BookSourceState>()(
         message: `测试异常: ${error}`,
       });
     } finally {
-      set({ isLoading: false });
+      if(token===runId)set({ isLoading: false });
     }
   },
 
@@ -722,6 +730,12 @@ export const useBookSourceStore = create<BookSourceState>()(
   )
 );
 
+useBookSourceStore.subscribe((state,old)=>{
+ if(state.sourceCode!==old.sourceCode||state.activeSourceId!==old.activeSourceId){
+  runId++
+  if(state.testResult||state.isLoading||state.chapterList.length)useBookSourceStore.setState({testResult:null,isLoading:false,chapterList:[],currentChapterIndex:-1})
+ }
+})
 // 声明 window.debugApi 类型
 declare global {
   interface Window {

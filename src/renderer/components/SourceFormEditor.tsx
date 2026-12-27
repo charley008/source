@@ -19,7 +19,7 @@ import { IconChevronDown, IconHelp } from '@tabler/icons-react';
 import { useBookSourceStore } from '../stores/bookSourceStore';
 import bookSourceEditConfig, { type FieldConfig, type SourceEditConfig } from '../lib/bookSourceEditConfig';
 import yiciyuanSourceEditConfig from '../lib/yiciyuanSourceEditConfig';
-import type { BookSource, AnySource } from '../types';
+import type { BookSource, LegacySource as AnySource } from '../types';
 import { detectSourceFormat, SourceFormat, getSourceFormatLabel } from '../types';
 
 // 书源类型选项
