@@ -11,6 +11,9 @@ export function diagnose(
   items: unknown,
   issues: Issue[],
 ): Diagnosis {
+  if (/<body[^>]*>\s*Access denied\.?\s*<\/body>/i.test(body)) {
+    return { level: 'warning', message: '网站拒绝访问（Access denied），未返回预期内容。请检查请求日志和站点验证信息。' };
+  }
   const failure = issues.find(issue => issue.error);
   if (failure) {
     const error = failure.error!;

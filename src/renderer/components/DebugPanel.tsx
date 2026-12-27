@@ -262,6 +262,14 @@ export function DebugPanel() {
   const [showHistory, setShowHistory] = useState(false);
   const [showRequestInfo, setShowRequestInfo] = useState(false);
   const [activeResultTab, setActiveResultTab] = useState<string | null>('visual');
+  const hasDocument = testResult?.networkBody !== undefined;
+  const responseText = activeResultTab === 'rendered'
+    ? testResult?.rawResponse : testResult?.networkBody ?? testResult?.rawResponse;
+  useEffect(() => {
+    if (!testResult) return;
+    if (!testResult.success && hasDocument) setActiveResultTab('raw');
+    else if (!hasDocument) setActiveResultTab(tab => tab === 'rendered' ? 'raw' : tab);
+  }, [testResult, hasDocument]);
   
   // 图片查看器状态
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
@@ -729,11 +737,11 @@ export function DebugPanel() {
                       {responseTimeText}
                     </Badge>
                   )}
-                  {testResult.rawResponse && (
+                  {responseText && (
                     <ActionIcon
                       variant="subtle"
                       size="sm"
-                      onClick={() => navigator.clipboard.writeText(testResult.rawResponse || '')}
+                      onClick={() => navigator.clipboard.writeText(responseText || '')}
                     >
                       <IconCopy size={14} />
                     </ActionIcon>
@@ -771,7 +779,7 @@ export function DebugPanel() {
                   </Group>
                   <Group gap="xs">
                     <Text size="xs" c="dimmed" w={60}>大小:</Text>
-                    <Text size="xs">{((testResult?.rawResponse?.length || 0) / 1024).toFixed(1)}KB</Text>
+                    <Text size="xs">{((responseText?.length || 0) / 1024).toFixed(1)}KB</Text>
                   </Group>
                 </Stack>
                 {testResult?.error && (
@@ -796,9 +804,10 @@ export function DebugPanel() {
                     <Tabs.Tab value="visual">可视化</Tabs.Tab>
                     <Tabs.Tab value="parsed">解析结果</Tabs.Tab>
                     <Tabs.Tab value="raw">原始响应</Tabs.Tab>
+                    {hasDocument && <Tabs.Tab value="rendered">渲染后页面</Tabs.Tab>}
                   </Tabs.List>
                   {/* 原始响应搜索和格式化按钮 - 只在选中原始响应 Tab 时显示 */}
-                  {activeResultTab === 'raw' && (
+                  {(activeResultTab === 'raw' || activeResultTab === 'rendered') && (
                     <Group gap="xs">
                       <TextInput
                         placeholder="搜索..."
@@ -1074,11 +1083,11 @@ export function DebugPanel() {
                   )}
                 </Tabs.Panel>
 
-                <Tabs.Panel value="raw" pt="sm" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                <Tabs.Panel value={activeResultTab === 'rendered' ? 'rendered' : 'raw'} pt="sm" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                   <ScrollArea style={{ flex: 1 }}>
                     <Paper p="sm" bg={colorScheme === 'dark' ? 'dark.6' : 'gray.0'} style={{ fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                       {(() => {
-                        const rawContent = testResult.rawResponse || '无响应内容';
+                        const rawContent = responseText ?? '无响应内容';
                         
                         // 格式化处理
                         let displayContent = rawContent;

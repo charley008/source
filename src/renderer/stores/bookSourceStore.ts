@@ -546,7 +546,7 @@ export const useBookSourceStore = create<BookSourceState>()(
           message: string;
           details?: string;
         }>;
-        requestResult?: { statusCode?: number; responseTime?: number; body?: string };
+        requestResult?: { networkBody?: string; statusCode?: number; responseTime?: number; body?: string };
         matchedCount?: number;
         parsedItems?: unknown;
         imageUrls?: string[];  // 图片书源的图片URL列表
@@ -592,6 +592,7 @@ export const useBookSourceStore = create<BookSourceState>()(
           success: true,
           statusCode: result.requestResult?.statusCode,
           responseTime: result.requestResult?.responseTime,
+          networkBody: result.requestResult?.networkBody,
           rawResponse: result.requestResult?.body,
           parsedData: formatParsedData(result.parsedItems),
           page,
@@ -651,6 +652,7 @@ export const useBookSourceStore = create<BookSourceState>()(
           error: reason,
           statusCode: response?.statusCode,
           responseTime: response?.responseTime,
+          networkBody: response?.networkBody,
           rawResponse: response?.body,
         } });
         get().addLog({

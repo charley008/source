@@ -42,3 +42,9 @@ test('未识别异常保留字段名和原因', () => {
   const issue = { field: 'bookList', error: 'TypeError: unexpected result type' };
   assert.match(diagnose('search', '', [], [issue]).message, /内部解析异常.*bookList.*TypeError/);
 });
+
+test('拒绝页面优先于 Loading 和规则错误提示', () => {
+  const result = diagnose('content', '<title>Loading...</title><body>Access denied.</body>', [], []);
+  assert.equal(result.level, 'warning');
+  assert.match(result.message, /拒绝访问/);
+});

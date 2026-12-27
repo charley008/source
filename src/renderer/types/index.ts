@@ -160,6 +160,7 @@ export interface TestResult {
   success: boolean;
   statusCode?: number;
   responseTime?: number;
+  networkBody?: string;
   rawResponse?: string;
   parsedData?: ParsedItem[];
   rawParsedItems?: any[]; // 原始解析数据，用于可视化
