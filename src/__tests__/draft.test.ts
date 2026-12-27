@@ -30,3 +30,21 @@ test('A01 A10 草稿错误不会请求或回退，晚到结果失效，切换不
   expect(store.getState().getCurrentSourceFormat()).toBe('yiciyuan');
   expect(search).toHaveBeenLastCalledWith(b, '新');
 });
+
+test('分页重复时停止，取消后忽略迟到结果', async () => {
+  const search = jest.fn().mockResolvedValue({ success: true, parsedItems: [{bookUrl: '/a'}] });
+  window.debugApi = {search} as any;
+  store.getState().importSources(JSON.stringify([{bookSourceUrl:'pagination',ruleSearch:{}}]));
+  store.getState().selectSource('pagination');
+  store.getState().setTestInput('分页');
+  const page = jest.fn();
+  await store.getState().runRange(2, 6, 50, page);
+  expect(search).toHaveBeenCalledTimes(2);
+  expect(search).toHaveBeenLastCalledWith(expect.anything(), '分页', 3, 50);
+  expect(store.getState().runningRange).toBe(false);
+  const pending = store.getState().runRange(1, 3, 50, page);
+  store.getState().stopTest();
+  await pending;
+  expect(store.getState().testResult).toBeNull();
+  expect(store.getState().runningRange).toBe(false);
+});

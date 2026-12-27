@@ -79,7 +79,7 @@ export function DebugPanel() {
     testHistory,
     isLoading,
     testResult,
-    runTest,
+    runTest, runRange, runningRange, stopTest,
     runTestWithParams,
     requestHeaders,
     addRequestHeader,
@@ -436,6 +436,8 @@ export function DebugPanel() {
   const paging = (testMode === 'search' || testMode === 'explore') &&
     currentSource && detectSourceFormat(currentSource) === SourceFormat.Legado;
   const [page, setPage] = useState(1);
+  const [endPage, setEndPage] = useState(3);
+  const busy = isLoading || runningRange;
   const [limit, setLimit] = useState(100);
   useEffect(() => setPage(1), [activeSourceId, testInput, testMode]);
   const goPage = (next: number) => {
@@ -444,6 +446,7 @@ export function DebugPanel() {
   };
 
   const handleTest = async () => {
+    if (busy) return stopTest();
     if (!testInput.trim()) {
       return;
     }
@@ -589,10 +592,10 @@ export function DebugPanel() {
               )}
               <Button
                 onClick={handleTest}
-                loading={isLoading}
-                leftSection={isLoading ? <IconPlayerStop size={16} /> : <IconPlayerPlay size={16} />}
+                color={busy ? "red" : undefined}
+                leftSection={busy ? <IconPlayerStop size={16} /> : <IconPlayerPlay size={16} />}
               >
-                {isLoading ? '停止' : '测试'}
+                {busy ? '停止' : '测试'}
               </Button>
             </Group>
 
@@ -638,11 +641,16 @@ export function DebugPanel() {
             </Collapse>
             {paging && <Group gap="xs">
               <Text size="xs">页码</Text>
-              <NumberInput aria-label="页码" size="xs" w={84} min={1} max={999999} allowDecimal={false} value={page} disabled={isLoading} onChange={v=>setPage(Math.max(1,Math.min(999999,Number(v)||1)))}/>
-              <Button size="compact-xs" variant="light" disabled={isLoading||page<=1||!testInput.trim()} onClick={()=>goPage(page-1)}>上一页</Button>
-              <Button size="compact-xs" variant="light" disabled={isLoading||page>=999999||!testInput.trim()} onClick={()=>goPage(page+1)}>下一页</Button>
+              <NumberInput aria-label="页码" size="xs" w={84} min={1} max={999999} allowDecimal={false} value={page} disabled={busy} onChange={v=>setPage(Math.max(1,Math.min(999999,Number(v)||1)))}/>
+              <Button size="compact-xs" variant="light" disabled={busy||page<=1||!testInput.trim()} onClick={()=>goPage(page-1)}>上一页</Button>
+              <Button size="compact-xs" variant="light" disabled={busy||page>=999999||!testInput.trim()} onClick={()=>goPage(page+1)}>下一页</Button>
               <Text size="xs">每页解析上限</Text>
-              <NumberInput aria-label="每页解析上限" size="xs" w={80} min={1} max={1000} allowDecimal={false} value={limit} disabled={isLoading} onChange={v=>setLimit(Math.max(1,Math.min(1000,Number(v)||1)))}/>
+              <NumberInput aria-label="每页解析上限" size="xs" w={80} min={1} max={1000} allowDecimal={false} value={limit} disabled={busy} onChange={v=>setLimit(Math.max(1,Math.min(1000,Number(v)||1)))}/>
+              <Text size="xs">至</Text>
+              <NumberInput aria-label="结束页" size="xs" w={84} min={1} max={999999} allowDecimal={false} disabled={busy} value={endPage} onChange={v=>setEndPage(Math.max(1,Math.min(999999,Number(v)||1)))}/>
+              <Button size="compact-xs" variant="light" disabled={busy||!testInput.trim()||endPage<page||endPage-page>=100}
+                onClick={()=>runRange(page,endPage,limit,setPage)}>连续测试</Button>
+              {(endPage<page||endPage-page>=100)&&!busy&&<Text c="orange" size="xs">结束页应在 {page} 至 {Math.min(999999,page+99)} 之间</Text>}
               {testResult?.success && <Text size="xs" c="dimmed">第 {testResult.page} 页 · 匹配 {testResult.matchedCount} · 解析 {testResult.rawParsedItems?.length || 0}</Text>}
             </Group>}
           </Stack>

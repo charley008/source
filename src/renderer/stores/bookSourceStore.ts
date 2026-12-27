@@ -153,6 +153,9 @@ interface BookSourceState {
   clearAllSources: () => void;
   addLog: (log: Omit<DebugLog, 'id' | 'timestamp'>) => void;
   clearLogs: () => void;
+  runningRange: boolean;
+  stopTest: () => void;
+  runRange: (start: number, end: number, limit: number, onPage: (page: number) => void) => Promise<void>;
   runTest: (page?: number, limit?: number) => Promise<void>;
   runTestWithParams: (mode: TestMode, input: string) => Promise<void>;
   toggleSourceEnabled: (url: string) => void;
@@ -440,6 +443,43 @@ export const useBookSourceStore = create<BookSourceState>()(
     set({ debugLogs: [] });
   },
 
+  runningRange: false,
+  stopTest: () => {
+    runId++;
+    set({ runningRange: false, isLoading: false });
+    get().addLog({level:'warning',category:'request',message:'已停止测试，忽略在途请求的结果'});
+  },
+  runRange: async (start, end, limit, onPage) => {
+    if (get().runningRange || get().isLoading || !get().testInput.trim() ||
+        !Number.isInteger(start) || !Number.isInteger(end) || start < 1 ||
+        end < start || end - start >= 100 || end > 999999) return;
+    const seen = new Map<string, number>();
+    const finish = (message: string) => get().addLog({level:'info',category:'parse',message});
+    set({runningRange:true});
+    let token = runId;
+    try {
+      for (let n = start; n <= end; n++) {
+        if (runId !== token || !get().runningRange) return;
+        onPage(n);
+        const task = get().runTest(n, limit);
+        token = runId;
+        await task;
+        if (token !== runId || !get().runningRange) return;
+        const result = get().testResult;
+        if (!result?.success) return finish('请求或解析失败，停止连续测试');
+        const items = result.rawParsedItems;
+        if (!items?.length) return finish('第 ' + n + ' 页无解析结果，停止连续测试');
+        const key = JSON.stringify(items.map(b => b.bookUrl || [b.name,b.author]).map(x=>JSON.stringify(x)).sort());
+        const previous = seen.get(key);
+        if (previous) return finish('第 ' + n + ' 页与第 ' + previous + ' 页的已解析条目重复，停止连续测试');
+        seen.set(key,n);
+        if (n < end) await new Promise(resolve => setTimeout(resolve,500));
+      }
+      finish('已完成第 ' + start + ' 至 ' + end + ' 页');
+    } finally {
+      if (token === runId) set({runningRange:false});
+    }
+  },
   runTest: async (page = 1, limit = 100) => {
     const state = get();
     if (!state.testInput.trim()) return;
@@ -625,7 +665,7 @@ export const useBookSourceStore = create<BookSourceState>()(
   // 使用指定参数运行测试（用于点击跳转）
   runTestWithParams: async (mode: TestMode, input: string) => {
     // 先更新状态
-    set({ testMode: mode, testInput: input });
+    set({ testMode: mode, testInput: input, runningRange:false });
     // 然后执行测试
     await get().runTest();
   },
@@ -645,11 +685,11 @@ export const useBookSourceStore = create<BookSourceState>()(
   },
 
   setTestMode: (mode: TestMode) => {
-    if (mode !== get().testMode) { runId++; set({ testMode: mode, testResult: null, isLoading: false }); }
+    if (mode !== get().testMode) { runId++; set({ testMode: mode, testResult: null, isLoading: false, runningRange:false }); }
   },
 
   setTestInput: (input: string) => {
-    if (input !== get().testInput) { runId++; set({ testInput: input, testResult: null, isLoading: false }); }
+    if (input !== get().testInput) { runId++; set({ testInput: input, testResult: null, isLoading: false, runningRange:false }); }
   },
 
   setLogFilters: (filters: LogCategory[]) => {
@@ -741,7 +781,7 @@ export const useBookSourceStore = create<BookSourceState>()(
 useBookSourceStore.subscribe((state,old)=>{
  if(state.sourceCode!==old.sourceCode||state.activeSourceId!==old.activeSourceId){
   runId++
-  if(state.testResult||state.isLoading||state.chapterList.length)useBookSourceStore.setState({testResult:null,isLoading:false,chapterList:[],currentChapterIndex:-1})
+  if(state.runningRange||state.testResult||state.isLoading||state.chapterList.length)useBookSourceStore.setState({runningRange:false,testResult:null,isLoading:false,chapterList:[],currentChapterIndex:-1})
  }
 })
 // 声明 window.debugApi 类型
