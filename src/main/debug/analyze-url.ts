@@ -35,6 +35,7 @@ interface UrlOption {
   body?: string | Record<string, any>;
   type?: string;
   retry?: number;
+  webViewDelayTime?: number;
   webView?: boolean | string;
   webJs?: string;
   js?: string;
@@ -76,6 +77,7 @@ export class AnalyzeUrl {
   public method: 'GET' | 'POST' = 'GET';
   public charset: string | null = null;
   public type: string | null = null;
+  public webViewDelayTime?: number;
   public useWebView: boolean = false;
   public webJs: string | null = null;
   public proxy: string | null = null;  // 代理设置
@@ -332,6 +334,7 @@ export class AnalyzeUrl {
     // webView
     if (option.webView && option.webView !== 'false') {
       this.useWebView = true;
+      this.webViewDelayTime = option.webViewDelayTime;
     }
 
     // webJs

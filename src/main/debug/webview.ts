@@ -292,7 +292,8 @@ export async function webView(options: WebViewOptions): Promise<WebViewResult> {
     if (javaScript) {
       // 重试机制，类似 Legado 的 EvalJsRunnable
       let retry = 0;
-      const maxRetry = 10;
+      const maxRetry = javaScript === DEFAULT_JS ? 10 : 21;
+      let lastError = '';
       
       while (retry < maxRetry) {
         try {
@@ -302,7 +303,7 @@ export async function webView(options: WebViewOptions): Promise<WebViewResult> {
             break;
           }
         } catch (e) {
-          // 忽略执行错误，继续重试
+          lastError = e instanceof Error ? e.message : String(e);
         }
         
         retry++;
@@ -310,7 +311,13 @@ export async function webView(options: WebViewOptions): Promise<WebViewResult> {
       }
       
       if (retry >= maxRetry) {
-        // 超时后返回当前页面内容
+        if (javaScript !== DEFAULT_JS) {
+          return {
+            success: false, error: lastError ? 'webJs 执行失败 · ' + lastError : 'webJs 等待超时，未返回内容',
+            body: await page.content(), url: page.url(), networkBody: await networkBody,
+            statusCode, headers: responseHeaders, responseTime: Date.now() - started,
+          };
+        }
         result = await page.content();
       }
     } else {

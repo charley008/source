@@ -212,6 +212,22 @@ export class SourceDebugger {
   private variables: Record<string, any> = {};
   private initialized: boolean = false;
 
+  private async renderUrl(url: string, headers: Record<string, string>, options: {
+    webJs?: string | null;
+    webViewDelayTime?: number;
+  }): Promise<RequestResult> {
+    const { webView } = require('./webview') as typeof import('./webview');
+    const delay = options.webViewDelayTime;
+    const delayTime = typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
+      ? Math.min(delay, 60000) : 2000;
+    this.log('info', 'request', 'WebView 等待 ' + delayTime + 'ms，' + (options.webJs ? '执行书源 webJs' : '读取页面'));
+    return this.webViewResponse(await webView({
+      url, headers, delayTime, javaScript: options.webJs || undefined,
+      isMobile: this.isMobileSource(),
+      trace: message => this.log('info', 'request', message),
+    }));
+  }
+
   private webViewResponse(result: import('./webview').WebViewResult): RequestResult {
     const denied = /<body[^>]*>\s*Access denied\.?\s*<\/body>/i.test(result.body || '');
     const challenge = result.headers?.['x-challenge'];
@@ -221,6 +237,7 @@ export class SourceDebugger {
       (result.networkBody?.includes('navigator.webdriver')
         ? '原始响应含 navigator.webdriver 检测，请查看「原始响应」。'
         : '未返回预期内容。')
+      : !result.success ? result.error || 'WebView 加载失败'
       : !result.statusCode ? '未获取到 WebView 响应状态'
       : result.statusCode >= 400 ? 'HTTP ' + result.statusCode : undefined;
     return {
@@ -641,12 +658,9 @@ export class SourceDebugger {
           this.log('info', 'request', `请求方法: POST, Body: ${body?.substring(0, 200) || '(空)'}`);
         }
 
-        requestResult = await httpRequest({
-          url: searchUrl,
-          method,
-          headers,
-          body: body || undefined,
-        });
+        requestResult = analyzeUrl.useWebView && method === 'GET'
+          ? await this.renderUrl(searchUrl, headers, analyzeUrl)
+          : await httpRequest({ url: searchUrl, method, headers, body: body || undefined });
 
         if (requestResult.redirectCodes?.length && requestResult.finalUrl) {
           const target = new URL(requestResult.finalUrl);
@@ -1049,6 +1063,7 @@ export class SourceDebugger {
         let method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET';
         let requestBody: string | undefined;
         let useWebView = false;
+        let viewOptions = {};
         
         // 检查是否包含 Legado 格式的请求配置 (URL,{config})
         const configMatch = url.match(/^(.+?),(\{[\s\S]*\})$/);
@@ -1070,6 +1085,7 @@ export class SourceDebugger {
             }
             if (config.webView === true) {
               useWebView = true;
+              viewOptions = config;
             }
           } catch (e) {
             // 解析失败，忽略配置
@@ -1082,38 +1098,8 @@ export class SourceDebugger {
 
         this.log('info', 'request', `请求书籍详情: ${url}${useWebView ? ' (WebView)' : ''}`);
 
-        if (useWebView) {
-          // 使用 WebView 获取渲染后的页面
-          try {
-            const { webView } = require('./webview');
-            const webViewResult = await webView({
-              trace: (message: string) => this.log('info', 'request', message),
-              url,
-              headers: { ...this.getHeaders(), ...customHeaders },
-              delayTime: 2000,
-              isMobile: this.isMobileSource(),
-            });
-            
-            if (webViewResult.success) {
-              requestResult = this.webViewResponse(webViewResult);
-            } else {
-              this.log('warning', 'request', `WebView 失败: ${webViewResult.error}，降级到普通请求`);
-              requestResult = await httpRequest({
-                url,
-                method,
-                headers: { ...this.getHeaders(), ...customHeaders },
-                body: requestBody,
-              });
-            }
-          } catch (e: any) {
-            this.log('warning', 'request', `WebView 异常: ${e.message}，降级到普通请求`);
-            requestResult = await httpRequest({
-              url,
-              method,
-              headers: { ...this.getHeaders(), ...customHeaders },
-              body: requestBody,
-            });
-          }
+        if (useWebView && method === 'GET') {
+          requestResult = await this.renderUrl(url, { ...this.getHeaders(), ...customHeaders }, viewOptions);
         } else {
           requestResult = await httpRequest({
             url,
@@ -1175,7 +1161,7 @@ export class SourceDebugger {
 
       const ctx: ParseContext = {
         body: processedBody,
-        baseUrl: this.getBaseUrl(),
+        baseUrl: requestResult?.finalUrl || this.getBaseUrl(),
         variables: this.variables,
       };
 
@@ -1267,6 +1253,7 @@ export class SourceDebugger {
         let method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET';
         let requestBody: string | undefined;
         let useWebView = false;
+        let viewOptions = {};
         
         // 检查是否包含 Legado 格式的请求配置 (URL,{config})
         const configMatch = url.match(/^(.+?),(\{[\s\S]*\})$/);
@@ -1288,6 +1275,7 @@ export class SourceDebugger {
             }
             if (config.webView === true) {
               useWebView = true;
+              viewOptions = config;
             }
           } catch (e) {
             // 解析失败，忽略配置
@@ -1300,38 +1288,8 @@ export class SourceDebugger {
 
         this.log('info', 'request', `请求目录: ${url}${useWebView ? ' (WebView)' : ''}`);
 
-        if (useWebView) {
-          // 使用 WebView 获取渲染后的页面
-          try {
-            const { webView } = require('./webview');
-            const webViewResult = await webView({
-              trace: (message: string) => this.log('info', 'request', message),
-              url,
-              headers: { ...this.getHeaders(), ...customHeaders },
-              delayTime: 2000,
-              isMobile: this.isMobileSource(),
-            });
-            
-            if (webViewResult.success) {
-              requestResult = this.webViewResponse(webViewResult);
-            } else {
-              this.log('warning', 'request', `WebView 失败: ${webViewResult.error}，降级到普通请求`);
-              requestResult = await httpRequest({
-                url,
-                method,
-                headers: { ...this.getHeaders(), ...customHeaders },
-                body: requestBody,
-              });
-            }
-          } catch (e: any) {
-            this.log('warning', 'request', `WebView 异常: ${e.message}，降级到普通请求`);
-            requestResult = await httpRequest({
-              url,
-              method,
-              headers: { ...this.getHeaders(), ...customHeaders },
-              body: requestBody,
-            });
-          }
+        if (useWebView && method === 'GET') {
+          requestResult = await this.renderUrl(url, { ...this.getHeaders(), ...customHeaders }, viewOptions);
         } else {
           requestResult = await httpRequest({
             url,
@@ -1478,7 +1436,7 @@ export class SourceDebugger {
       this.extractUrlParams(contentUrl);
       
       let url = contentUrl;
-      let delayTime = 2000;
+      let viewOptions = { webJs: this.source.ruleContent?.webJs };
       let customHeaders: Record<string, string> = {};
       
       // 检查是否包含 Legado 格式的请求配置 (URL,{config})
@@ -1486,12 +1444,13 @@ export class SourceDebugger {
       if (configMatch) {
         url = configMatch[1];
         try {
-          // 将单引号替换为双引号以便 JSON 解析
-          const configStr = configMatch[2].replace(/'/g, '"');
-          const config = JSON.parse(configStr);
-          if (Number.isFinite(config.webViewDelayTime) && config.webViewDelayTime >= 0) {
-            delayTime = Math.min(config.webViewDelayTime, 60000);
+          let config;
+          try {
+            config = JSON.parse(configMatch[2]);
+          } catch {
+            config = JSON.parse(configMatch[2].replace(/'/g, '"'));
           }
+          viewOptions = { ...config, webJs: config.webJs || viewOptions.webJs };
           if (config.headers) {
             customHeaders = config.headers;
           }
@@ -1514,34 +1473,7 @@ export class SourceDebugger {
       const headers = { ...this.getHeaders(), ...customHeaders };
       
       if (useWebView) {
-        // 使用 WebView 获取渲染后的页面
-        try {
-          const { webView } = require('./webview');
-          const webViewResult = await webView({
-            trace: (message: string) => this.log('info', 'request', message),
-            url,
-            headers,
-            delayTime,
-            isMobile: this.isMobileSource(), // 根据书源自动判断
-          });
-          
-          if (webViewResult.success) {
-            requestResult = this.webViewResponse(webViewResult);
-          } else {
-            this.log('warning', 'request', `WebView 失败: ${webViewResult.error}`);
-            // 降级到普通请求
-            requestResult = await httpRequest({
-              url,
-              headers,
-            });
-          }
-        } catch (e: any) {
-          this.log('warning', 'request', `WebView 异常: ${e.message}`);
-          requestResult = await httpRequest({
-            url,
-            headers,
-          });
-        }
+        requestResult = await this.renderUrl(url, headers, viewOptions);
       } else {
         requestResult = await httpRequest({
           url,
