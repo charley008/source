@@ -1659,14 +1659,13 @@ export class SourceDebugger {
       let nextContentUrl = '';
       if (ruleContent.nextContentUrl) {
         const nextResult = parseRule(ctx, ruleContent.nextContentUrl);
-        if (nextResult.success && nextResult.data) {
-          nextContentUrl = Array.isArray(nextResult.data)
-            ? nextResult.data[0]
-            : nextResult.data;
+        if (nextResult.success) {
+          const raw = Array.isArray(nextResult.data) ? nextResult.data[0] : nextResult.data;
+          nextContentUrl = String(raw ?? '').trim();
           if (nextContentUrl && !nextContentUrl.startsWith('http')) {
             nextContentUrl = resolveUrl(nextContentUrl, this.getBaseUrl());
           }
-          this.log('info', 'field', `下一页链接: ${nextContentUrl}`);
+          this.log('info', 'field', '下一页链接: ' + (nextContentUrl || '无（本章最后一页）'));
         }
       }
 

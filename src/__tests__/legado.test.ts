@@ -15,3 +15,7 @@ test('CSS 与 XPath 正则可删除前缀或替换', () => {
   expect(parseRule(ctx, '//a/text()##分类：##').data).toBe('玄鉴');
   expect(parseRule(ctx, '//a/text()##分类##类型').data).toBe('类型：玄鉴');
 });
+test('JS 中的逻辑运算符不拆成规则', () => {
+  expect(parseRule(ctx, 'a@text@js:result && result || 1').data).toBe('分类：玄鉴');
+  expect(parseRule(ctx, '@js:0 || 7').data).toBe(7);
+});

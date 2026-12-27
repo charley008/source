@@ -2683,13 +2683,17 @@ export function splitRule(rule: string): {
   let jsSuffix: string | undefined;
   
   // 查找 @js: 的位置
-  const jsIndex = rule.indexOf('@js:');
+  // 注意：@js: 之后的整段代码都是 JS，不能参与 || / && / %% 的规则切分，
+  // 否则 JS 里的 ||（如 map[k]||'□'）会被当成分隔符，JS 被截断后执行失败。
+  // Legado 语义：先执行 @js: 前面的规则，再把结果作为 result 传给 JS。
+  const jsIndex = ruleWithoutHeader.indexOf('@js:');
+  if (jsIndex === 0) return { rules: [ruleWithoutHeader], operator: 'or', headerSuffix };
   if (jsIndex > 0) {
-    const beforeJs = rule.substring(0, jsIndex);
-    // 检查 @js: 前面是否有 || 或 && 或 %%
-    if (beforeJs.includes('||') || beforeJs.includes('&&') || beforeJs.includes('%%')) {
-      mainRule = beforeJs;
-      jsSuffix = rule.substring(jsIndex);
+    const jsCode = ruleWithoutHeader.substring(jsIndex + 4).trimStart();
+    // @js: 后面以 # 开头的是 ##regex##replacement 正则替换写法，不是 JS 代码，保持原样
+    if (!jsCode.startsWith('#') && ruleWithoutHeader.substring(0, jsIndex).trim()) {
+      mainRule = ruleWithoutHeader.substring(0, jsIndex);
+      jsSuffix = ruleWithoutHeader.substring(jsIndex);
     }
   }
   
