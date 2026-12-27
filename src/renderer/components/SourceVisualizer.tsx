@@ -325,7 +325,7 @@ function RuleGroupPanel({ group, source }: { group: RuleGroup; source: any }) {
 }
 
 // 流程图节点组件
-function FlowNode({
+export function FlowNode({
   icon,
   title,
   subtitle,
@@ -372,7 +372,7 @@ function FlowNode({
 }
 
 // 连接线组件
-function FlowArrow() {
+export function FlowArrow() {
   return (
     <Box px="xs" style={{ display: 'flex', alignItems: 'center' }}>
       <Box
