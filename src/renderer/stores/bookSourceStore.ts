@@ -153,7 +153,7 @@ interface BookSourceState {
   clearAllSources: () => void;
   addLog: (log: Omit<DebugLog, 'id' | 'timestamp'>) => void;
   clearLogs: () => void;
-  runTest: () => Promise<void>;
+  runTest: (page?: number, limit?: number) => Promise<void>;
   runTestWithParams: (mode: TestMode, input: string) => Promise<void>;
   toggleSourceEnabled: (url: string) => void;
   setTestMode: (mode: TestMode) => void;
@@ -440,7 +440,7 @@ export const useBookSourceStore = create<BookSourceState>()(
     set({ debugLogs: [] });
   },
 
-  runTest: async () => {
+  runTest: async (page = 1, limit = 100) => {
     const state = get();
     if (!state.testInput.trim()) return;
     const token=++runId;
@@ -467,6 +467,7 @@ export const useBookSourceStore = create<BookSourceState>()(
 
     const modeNames: Record<string, string> = {
       search: '搜索',
+      explore: '发现',
       detail: '详情',
       toc: '目录',
       content: '正文',
@@ -491,6 +492,10 @@ export const useBookSourceStore = create<BookSourceState>()(
         currentSource.__debugFormat=format
       }
 
+      const pageArgs: [number, number] | [] =
+        (currentSource.__debugFormat || detectSourceFormat(currentSource)) === SourceFormat.Legado
+          ? [page, limit] : [];
+
       type DebugResult = {
         success: boolean;
         logs?: Array<{
@@ -500,6 +505,7 @@ export const useBookSourceStore = create<BookSourceState>()(
           details?: string;
         }>;
         requestResult?: { statusCode?: number; responseTime?: number; body?: string };
+        matchedCount?: number;
         parsedItems?: unknown;
         imageUrls?: string[];  // 图片书源的图片URL列表
         error?: string;
@@ -509,10 +515,10 @@ export const useBookSourceStore = create<BookSourceState>()(
 
       switch (state.testMode) {
         case 'search':
-          result = (await window.debugApi.search(currentSource, state.testInput)) as DebugResult;
+          result = (await window.debugApi.search(currentSource, state.testInput, ...pageArgs)) as DebugResult;
           break;
         case 'explore':
-          result = (await window.debugApi.explore(currentSource, state.testInput)) as DebugResult;
+          result = (await window.debugApi.explore(currentSource, state.testInput, ...pageArgs)) as DebugResult;
           break;
         case 'detail':
           result = (await window.debugApi.bookInfo(currentSource, state.testInput)) as DebugResult;
@@ -546,6 +552,8 @@ export const useBookSourceStore = create<BookSourceState>()(
           responseTime: result.requestResult?.responseTime,
           rawResponse: result.requestResult?.body,
           parsedData: formatParsedData(result.parsedItems),
+          page,
+          matchedCount: result.matchedCount ?? 0,
           rawParsedItems: result.parsedItems as unknown[],
         };
 
@@ -637,11 +645,11 @@ export const useBookSourceStore = create<BookSourceState>()(
   },
 
   setTestMode: (mode: TestMode) => {
-    set({ testMode: mode });
+    if (mode !== get().testMode) { runId++; set({ testMode: mode, testResult: null, isLoading: false }); }
   },
 
   setTestInput: (input: string) => {
-    set({ testInput: input });
+    if (input !== get().testInput) { runId++; set({ testInput: input, testResult: null, isLoading: false }); }
   },
 
   setLogFilters: (filters: LogCategory[]) => {
@@ -740,8 +748,8 @@ useBookSourceStore.subscribe((state,old)=>{
 declare global {
   interface Window {
     debugApi?: {
-      search: (source: AnySource, keyword: string) => Promise<unknown>;
-      explore: (source: AnySource, exploreUrl: string) => Promise<unknown>;
+      search: (source: AnySource, keyword: string, page?: number, limit?: number) => Promise<unknown>;
+      explore: (source: AnySource, exploreUrl: string, page?: number, limit?: number) => Promise<unknown>;
       parseExploreCategories: (source: AnySource) => Promise<{
         success: boolean;
         categories?: Array<{ title: string; url: string; group: string; style?: any }>;

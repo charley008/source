@@ -1,3 +1,5 @@
+import { detectSourceFormat, SourceFormat } from '../types';
+import { NumberInput } from '@mantine/core';
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Box,
@@ -431,11 +433,21 @@ export function DebugPanel() {
     }
   }, [imageViewerOpen, viewMode, handleWheel]);
 
+  const paging = (testMode === 'search' || testMode === 'explore') &&
+    currentSource && detectSourceFormat(currentSource) === SourceFormat.Legado;
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(100);
+  useEffect(() => setPage(1), [activeSourceId, testInput, testMode]);
+  const goPage = (next: number) => {
+    setPage(next);
+    return runTest(next, limit);
+  };
+
   const handleTest = async () => {
     if (!testInput.trim()) {
       return;
     }
-    await runTest();
+    await runTest(paging ? page : 1, limit);
   };
 
   // 上一章/下一章
@@ -624,8 +636,16 @@ export function DebugPanel() {
                 </ScrollArea.Autosize>
               </Paper>
             </Collapse>
+            {paging && <Group gap="xs">
+              <Text size="xs">页码</Text>
+              <NumberInput aria-label="页码" size="xs" w={84} min={1} max={999999} allowDecimal={false} value={page} disabled={isLoading} onChange={v=>setPage(Math.max(1,Math.min(999999,Number(v)||1)))}/>
+              <Button size="compact-xs" variant="light" disabled={isLoading||page<=1||!testInput.trim()} onClick={()=>goPage(page-1)}>上一页</Button>
+              <Button size="compact-xs" variant="light" disabled={isLoading||page>=999999||!testInput.trim()} onClick={()=>goPage(page+1)}>下一页</Button>
+              <Text size="xs">每页解析上限</Text>
+              <NumberInput aria-label="每页解析上限" size="xs" w={80} min={1} max={1000} allowDecimal={false} value={limit} disabled={isLoading} onChange={v=>setLimit(Math.max(1,Math.min(1000,Number(v)||1)))}/>
+              {testResult?.success && <Text size="xs" c="dimmed">第 {testResult.page} 页 · 匹配 {testResult.matchedCount} · 解析 {testResult.rawParsedItems?.length || 0}</Text>}
+            </Group>}
           </Stack>
-
           {/* 高级配置 */}
           <Box>
             <Button

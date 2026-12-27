@@ -44,15 +44,15 @@ const debugApiHandler = {
   /**
    * 搜索测试
    */
-  search: (source: any, keyword: string) => {
-    return ipcRenderer.invoke('debug:search', source, keyword);
+  search: (source: any, keyword: string, page?: number, limit?: number) => {
+    return ipcRenderer.invoke('debug:search', source, keyword, page, limit);
   },
 
   /**
    * 发现测试
    */
-  explore: (source: any, exploreUrl: string) => {
-    return ipcRenderer.invoke('debug:explore', source, exploreUrl);
+  explore: (source: any, exploreUrl: string, page?: number, limit?: number) => {
+    return ipcRenderer.invoke('debug:explore', source, exploreUrl, page, limit);
   },
 
   /**

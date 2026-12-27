@@ -108,6 +108,7 @@ export interface DebugResult {
   success: boolean;
   logs: DebugLog[];
   requestResult?: RequestResult;
+  matchedCount?: number;
   parsedItems?: ParsedBook[] | ParsedChapter[] | string | string[];
   imageUrls?: string[];   // 图片书源的图片URL列表
   nextContentUrl?: string; // 正文下一页链接
@@ -549,7 +550,9 @@ export class SourceDebugger {
   /**
    * 执行搜索测试 - 完全兼容 Legado
    */
-  async debugSearch(keyword: string): Promise<DebugResult> {
+  async debugSearch(keyword: string, page = 1, limit = 100): Promise<DebugResult> {
+    page = Math.max(1, Math.min(999999, Math.trunc(page) || 1));
+    limit = Math.max(1, Math.min(1000, Math.trunc(limit) || 100));
     this.logs = [];
 
     try {
@@ -557,7 +560,7 @@ export class SourceDebugger {
       await this.initSource();
 
       // 1. 使用 AnalyzeUrl 构建搜索URL (兼容 Legado 的 <js>, @js:, {{}} 等语法)
-      const analyzeUrl = this.buildSearchUrlAnalyze(keyword);
+      const analyzeUrl = this.buildSearchUrlAnalyze(keyword, page);
       if (!analyzeUrl) {
         this.log('error', 'error', '搜索URL为空');
         return { success: false, logs: this.logs, error: '搜索URL为空' };
@@ -568,7 +571,7 @@ export class SourceDebugger {
       const headers = { ...this.getHeaders(), ...analyzeUrl.getHeaders() };
       const body = analyzeUrl.getBody();
 
-      this.log('info', 'request', `构建搜索URL: ${searchUrl}`);
+      this.log('info', 'request', `构建搜索URL（第 ${page} 页）: ${searchUrl}`);
 
       let responseBody = '';
       let requestResult: RequestResult | undefined;
@@ -681,8 +684,7 @@ export class SourceDebugger {
       // 4. 解析每本书的字段
       const parsedBooks: ParsedBook[] = [];
 
-      for (let i = 0; i < Math.min(bookList.length, 20); i++) {
-        // 最多解析20本
+      for (let i = 0; i < Math.min(bookList.length, limit); i++) {
         const element = bookList[i];
         const book: ParsedBook = {};
         
@@ -768,12 +770,13 @@ export class SourceDebugger {
         }
       }
 
-      this.log('success', 'parse', `成功解析 ${parsedBooks.length} 本书籍`);
+      this.log('success', 'parse', `第 ${page} 页 · 匹配 ${bookList.length} · 解析 ${parsedBooks.length} · 上限 ${limit}`);
 
       return {
         success: true,
         logs: this.logs,
         requestResult,
+        matchedCount: bookList.length,
         parsedItems: parsedBooks,
       };
     } catch (error: any) {
@@ -786,7 +789,9 @@ export class SourceDebugger {
    * 执行发现测试
    * exploreUrl 格式: 分类名称::URL 或直接 URL
    */
-  async debugExplore(exploreUrl: string): Promise<DebugResult> {
+  async debugExplore(exploreUrl: string, page = 1, limit = 100): Promise<DebugResult> {
+    page = Math.max(1, Math.min(999999, Math.trunc(page) || 1));
+    limit = Math.max(1, Math.min(1000, Math.trunc(limit) || 100));
     this.logs = [];
 
     try {
@@ -820,17 +825,16 @@ export class SourceDebugger {
         return { success: false, logs: this.logs, error: '发现URL为空' };
       }
 
-      // 构建完整 URL
-      if (!url.startsWith('http')) {
-        url = this.getBaseUrl() + (url.startsWith('/') ? '' : '/') + url;
-      }
-
-      this.log('info', 'request', `请求发现页: ${url}`);
-
-      // 发送请求
+      const request = new AnalyzeUrl(url, {
+        page, baseUrl: this.getBaseUrl(), source: this.source, variables: this.variables,
+      });
+      url = request.getUrl();
+      this.log('info', 'request', `请求发现页（第 ${page} 页）: ${url}`);
       const requestResult = await httpRequest({
         url,
-        headers: this.getHeaders(),
+        method: request.getMethod(),
+        body: request.getBody() || undefined,
+        headers: { ...this.getHeaders(), ...request.getHeaders() },
       });
 
       if (!requestResult.success) {
@@ -907,7 +911,7 @@ export class SourceDebugger {
       // 解析每本书的字段
       const parsedBooks: ParsedBook[] = [];
 
-      for (let i = 0; i < Math.min(bookList.length, 20); i++) {
+      for (let i = 0; i < Math.min(bookList.length, limit); i++) {
         const element = bookList[i];
         const book: ParsedBook = {};
         
@@ -942,12 +946,13 @@ export class SourceDebugger {
         }
       }
 
-      this.log('success', 'parse', `成功解析 ${parsedBooks.length} 本书籍`);
+      this.log('success', 'parse', `第 ${page} 页 · 匹配 ${bookList.length} · 解析 ${parsedBooks.length} · 上限 ${limit}`);
 
       return {
         success: true,
         logs: this.logs,
         requestResult,
+        matchedCount: bookList.length,
         parsedItems: parsedBooks,
       };
     } catch (error: any) {

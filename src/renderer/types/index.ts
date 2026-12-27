@@ -154,6 +154,8 @@ export type TestMode = 'search' | 'explore' | 'detail' | 'toc' | 'content';
 
 // 测试结果
 export interface TestResult {
+  page?: number;
+  matchedCount?: number;
   success: boolean;
   statusCode?: number;
   responseTime?: number;

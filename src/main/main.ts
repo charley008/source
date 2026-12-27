@@ -159,7 +159,7 @@ ipcMain.on('ipc-example', async (event, arg) => {
  */
 ipcMain.handle(
   'debug:search',
-  async (_event, source: any, keyword: string) => {
+  async (_event, source: any, keyword: string, page = 1, limit = 100) => {
     try {
       if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
@@ -167,7 +167,7 @@ ipcMain.handle(
         return result;
       } else {
         const debugger_ = new SourceDebugger(legacy(source) as BookSource);
-        const result = await debugger_.debugSearch(keyword);
+        const result = await debugger_.debugSearch(keyword, page, limit);
         return result;
       }
     } catch (error: any) {
@@ -186,7 +186,7 @@ ipcMain.handle(
  */
 ipcMain.handle(
   'debug:explore',
-  async (_event, source: any, exploreUrl: string) => {
+  async (_event, source: any, exploreUrl: string, page = 1, limit = 100) => {
     try {
       if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
@@ -194,7 +194,7 @@ ipcMain.handle(
         return result;
       } else {
         const debugger_ = new SourceDebugger(legacy(source) as BookSource);
-        const result = await debugger_.debugExplore(exploreUrl);
+        const result = await debugger_.debugExplore(exploreUrl, page, limit);
         return result;
       }
     } catch (error: any) {
