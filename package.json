@@ -51,7 +51,6 @@
     "start:preload": "cross-env NODE_ENV=development TS_NODE_TRANSPILE_ONLY=true NODE_OPTIONS=\"-r ts-node/register --no-warnings\" webpack --config ./.erb/configs/webpack.config.preload.dev.ts",
     "start:renderer": "cross-env NODE_ENV=development TS_NODE_TRANSPILE_ONLY=true NODE_OPTIONS=\"-r ts-node/register --no-warnings\" webpack serve --config ./.erb/configs/webpack.config.renderer.dev.ts",
     "package:local": "npm run build && electron-builder --win --publish never --config.electronDist=node_modules/electron/dist --config.win.signAndEditExecutable=false",
-    "test:desktop": "node examples/xiangse/desktop.cjs",
     "test": "jest"
   },
   "browserslist": [
