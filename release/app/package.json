@@ -15,8 +15,6 @@
     "link-modules": "node -r ts-node/register ../../.erb/scripts/link-modules.ts"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.8.0",
-    "onnxruntime-node": "^1.21.0",
     "@xmldom/xmldom": "^0.8.11",
     "xpath": "^0.0.34"
   }
