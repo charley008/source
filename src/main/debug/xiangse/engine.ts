@@ -72,7 +72,9 @@ export class Engine {
         p.reason = '正常末页 #';
         return p;
       }
-      Object.assign(p.request, req.summary);
+      Object.assign(p.request, req.summary, {
+        transport: req.view ? 'WebView' : 'HTTP',
+      });
       const loop = previous.find(
         (x) => x.request.fingerprint === req.summary.fingerprint,
       );
@@ -96,6 +98,16 @@ export class Engine {
       if (/<body[^>]*>\s*Access denied\.?\s*<\/body>/i.test(p.raw))
         throw Error('站点拒绝访问 · Access denied (HTTP ' + res.status + ')');
       if (res.status >= 400) throw Error('HTTP ' + res.status);
+      // A verification script may replace the document before any book fields exist.
+      if (
+        /^Loading(?:\.{3}|…)?$/i.test(p.request.title?.trim() || '') &&
+        /<script\b/i.test(p.raw) &&
+        /navigator\.webdriver/i.test(p.raw) &&
+        /Access denied/i.test(p.raw)
+      ) {
+        stage = '响应检查';
+        throw Error('HTTP ' + res.status + ' · 网站返回了脚本验证页，未取得书源内容');
+      }
       stage = '解析';
       await parse(t, rule, c, params, p);
       if (

@@ -593,7 +593,7 @@ export function XSPreview({
           </Tabs>
           {current && (
             <Text size="xs" c={current.error ? 'red' : 'teal'}>
-              {current.request.status || '—'} · {current.ms} ms
+              {current.request.replay ? '回放' : '联网'} · {current.request.transport || current.request.method || '—'} · {current.request.status || '—'} · {current.ms} ms
             </Text>
           )}
         </Group>
