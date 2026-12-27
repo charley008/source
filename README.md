@@ -1,6 +1,6 @@
 # 书源调试器（阅读 / 异次元 / 香色闺阁）
 
-Windows 本地版增加独立的香色 JSON / XBS 调试工作区。请先看[使用说明](docs/香色闺阁.md)、[验收记录](docs/香色验收.md)和[本地样本](examples/xiangse/demo.json)。下面保留上游项目说明，格式转换仅适用于原有格式。
+Windows 本地版增加独立的香色 JSON / XBS 调试工作区。请先看[香色闺阁书源规则说明](docs/香色闺阁书源规则说明.md)和[本地样本](examples/xiangse/demo.json)。下面保留上游项目说明，格式转换仅适用于原有格式。
 
 一个用于调试和管理 Legado / 异次元 书源的桌面应用程序。
 
@@ -213,4 +213,4 @@ MIT
 
 从 [v0.2.0 发布页](https://github.com/charley008/source/releases/tag/v0.2.0) 下载 Windows x64 免安装版。完整解压 ZIP 后运行 `SourceDebug.exe`，请保留同目录的资源文件。本分支仅发布 Windows x64 免安装包，macOS 和 Linux 用户可自行从源码构建。
 
-[香色使用说明](docs/香色闺阁.md) · [本分支提交记录](https://github.com/charley008/source/commits/main/)
+[香色闺阁书源规则说明](docs/香色闺阁书源规则说明.md) · [Legado 书源规则说明](docs/Legado书源规则说明.md) · [本分支提交记录](https://github.com/charley008/source/commits/main/)
