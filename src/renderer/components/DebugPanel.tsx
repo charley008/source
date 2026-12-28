@@ -1,3 +1,4 @@
+import { ChapterPreview, ParsedField } from './ResultPreview';
 import { TestHistoryMenu } from './TestHistoryMenu';
 import { detectSourceFormat, SourceFormat } from '../types';
 import { NumberInput } from '@mantine/core';
@@ -37,7 +38,6 @@ import {
   IconChevronDown,
   IconBook,
   IconList,
-  IconFileText,
   IconPhoto,
   IconSparkles,
   IconWorld,
@@ -447,12 +447,10 @@ export function DebugPanel() {
   const busy = isLoading || runningRange;
   const [limit, setLimit] = useState(100);
   const panelScroll = useRef<HTMLDivElement>(null);
-  const listScroll = useRef<HTMLDivElement>(null);
   const snapshot = () => ({
     state: { testMode, testInput, testResult, chapterList, currentChapterIndex },
     page: testResult?.page ?? page, endPage, limit, activeResultTab,
     top: panelScroll.current?.scrollTop ?? 0,
-    listTop: listScroll.current?.scrollTop ?? 0,
   });
   type Step = ReturnType<typeof snapshot>;
   const [steps, setSteps] = useState<Step[]>([]);
@@ -468,7 +466,6 @@ export function DebugPanel() {
     restoring.current = null;
     setPage(step?.page ?? 1);
     if (panelScroll.current) panelScroll.current.scrollTop = step?.top ?? 0;
-    if (listScroll.current) listScroll.current.scrollTop = step?.listTop ?? 0;
   }, [activeSourceId, testInput, testMode]);
 
   // Only drill-down actions add a step. Adjacent chapters share the same TOC.
@@ -862,10 +859,10 @@ export function DebugPanel() {
                   )}
                 </Group>
 
-                <Tabs.Panel value="visual" pt="sm" style={{ height: 'calc(100vh - 400px)', minHeight: 300 }}>
+                <Tabs.Panel value="visual" pt="sm">
                   {/* 书籍列表 */}
                   {visualData.books.length > 0 && (
-                    <Paper withBorder style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                    <Paper withBorder>
                       <Group px="sm" py="xs" style={(theme) => ({ borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`, flexShrink: 0 })}>
                         {testMode === 'explore' ? <IconCompass size={16} /> : <IconWorld size={16} />}
                         <Text size="sm" fw={500}>
@@ -873,40 +870,38 @@ export function DebugPanel() {
                         </Text>
                         <Text size="xs" c="dimmed" ml="auto">点击查看详情</Text>
                       </Group>
-                      <ScrollArea viewportRef={listScroll} style={{ flex: 1 }}>
-                        <Stack gap={0}>
-                          {visualData.books.map((book, index) => (
-                            <Box
-                              key={index}
-                              p="sm"
-                              style={(theme) => ({
-                                cursor: 'pointer',
-                                borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2]}`,
-                                '&:hover': { backgroundColor: colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[0] },
-                              })}
-                              onClick={() => book.bookUrl && navigate('detail', book.bookUrl)}
-                            >
-                              <Group gap="sm" wrap="nowrap">
-                                <Box w={48} h={64} style={{ flexShrink: 0, borderRadius: 4, overflow: 'hidden', backgroundColor: 'var(--mantine-color-gray-2)' }}>
-                                  {book.coverUrl ? (
-                                    <Image src={book.coverUrl} alt={book.name} w={48} h={64} fit="cover" />
-                                  ) : (
-                                    <Box h="100%" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                      <IconBook size={24} color="var(--mantine-color-dimmed)" />
-                                    </Box>
-                                  )}
-                                </Box>
-                                <Box style={{ flex: 1, overflow: 'hidden' }}>
-                                  <Text size="sm" fw={500} lineClamp={1}>{book.name}</Text>
-                                  {book.author && <Text size="xs" c="dimmed" lineClamp={1}>{book.author}</Text>}
-                                  {book.intro && <Text size="xs" c="dimmed" lineClamp={2} mt={4}>{book.intro}</Text>}
-                                </Box>
-                                <IconChevronRight size={16} color="var(--mantine-color-dimmed)" />
-                              </Group>
-                            </Box>
-                          ))}
-                        </Stack>
-                      </ScrollArea>
+                      <Stack gap={0}>
+                        {visualData.books.map((book, index) => (
+                          <Box
+                            key={index}
+                            p="sm"
+                            style={(theme) => ({
+                              cursor: 'pointer',
+                              borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2]}`,
+                              '&:hover': { backgroundColor: colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[0] },
+                            })}
+                            onClick={() => book.bookUrl && navigate('detail', book.bookUrl)}
+                          >
+                            <Group gap="sm" wrap="nowrap">
+                              <Box w={48} h={64} style={{ flexShrink: 0, borderRadius: 4, overflow: 'hidden', backgroundColor: 'var(--mantine-color-gray-2)' }}>
+                                {book.coverUrl ? (
+                                  <Image src={book.coverUrl} alt={book.name} w={48} h={64} fit="cover" />
+                                ) : (
+                                  <Box h="100%" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <IconBook size={24} color="var(--mantine-color-dimmed)" />
+                                  </Box>
+                                )}
+                              </Box>
+                              <Box style={{ flex: 1, overflow: 'hidden' }}>
+                                <Text size="sm" fw={500} lineClamp={1}>{book.name}</Text>
+                                {book.author && <Text size="xs" c="dimmed" lineClamp={1}>{book.author}</Text>}
+                                {book.intro && <Text size="xs" c="dimmed" lineClamp={2} mt={4}>{book.intro}</Text>}
+                              </Box>
+                              <IconChevronRight size={16} color="var(--mantine-color-dimmed)" />
+                            </Group>
+                          </Box>
+                        ))}
+                      </Stack>
                     </Paper>
                   )}
 
@@ -955,6 +950,7 @@ export function DebugPanel() {
                         )}
                         {visualData.bookDetail.tocUrl && (
                           <Button
+                            color="green.9"
                             fullWidth
                             mt="sm"
                             leftSection={<IconList size={16} />}
@@ -977,48 +973,36 @@ export function DebugPanel() {
                           <Text size="xs" c="dimmed" ml="auto">点击查看正文</Text>
                         )}
                       </Group>
-                      <ScrollArea.Autosize viewportRef={listScroll} mah={240}>
-                        <Stack gap={0}>
-                          {visualData.chapters.map((chapter, index) => (
-                            <Group
-                              key={index}
-                              px="sm"
-                              py="xs"
-                              gap="sm"
-                              style={(theme) => ({
-                                cursor: chapter.url ? 'pointer' : 'default',
-                                borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2]}`,
-                                '&:hover': chapter.url ? { backgroundColor: colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[1] } : {},
-                              })}
-                              onClick={() => chapter.url && navigate('content', chapter.url)}
-                            >
-                              <Badge size="sm" variant="light" color="gray">{index + 1}</Badge>
-                              <Text size="sm" style={{ flex: 1 }} lineClamp={1}>{chapter.name}</Text>
-                              {chapter.url ? (
-                                <IconChevronRight size={16} color="var(--mantine-color-dimmed)" />
-                              ) : (
-                                <Badge size="xs" variant="light" color="yellow">无链接</Badge>
-                              )}
-                            </Group>
-                          ))}
-                        </Stack>
-                      </ScrollArea.Autosize>
+                      <Stack gap={0}>
+                        {visualData.chapters.map((chapter, index) => (
+                          <Group
+                            key={index}
+                            px="sm"
+                            py="xs"
+                            gap="sm"
+                            style={(theme) => ({
+                              cursor: chapter.url ? 'pointer' : 'default',
+                              borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2]}`,
+                              '&:hover': chapter.url ? { backgroundColor: colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[1] } : {},
+                            })}
+                            onClick={() => chapter.url && navigate('content', chapter.url)}
+                          >
+                            <Badge size="sm" variant="light" color="gray">{index + 1}</Badge>
+                            <Text size="sm" style={{ flex: 1 }} lineClamp={1}>{chapter.name}</Text>
+                            {chapter.url ? (
+                              <IconChevronRight size={16} color="var(--mantine-color-dimmed)" />
+                            ) : (
+                              <Badge size="xs" variant="light" color="yellow">无链接</Badge>
+                            )}
+                          </Group>
+                        ))}
+                      </Stack>
                     </Paper>
                   )}
 
                   {/* 正文内容 */}
                   {visualData.content && (
-                    <Paper withBorder>
-                      <Group px="sm" py="xs" style={(theme) => ({ borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}` })}>
-                        <IconFileText size={16} />
-                        <Text size="sm" fw={500}>正文内容</Text>
-                      </Group>
-                      <ScrollArea.Autosize mah={240}>
-                        <Box p="sm">
-                          <Text size="sm" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{visualData.content}</Text>
-                        </Box>
-                      </ScrollArea.Autosize>
-                    </Paper>
+                    <ChapterPreview>{visualData.content}</ChapterPreview>
                   )}
 
                   {/* 图片内容 */}
@@ -1029,50 +1013,48 @@ export function DebugPanel() {
                         <Text size="sm" fw={500}>图片内容 ({visualData.imageUrls.length}张)</Text>
                         <Text size="xs" c="dimmed">点击图片放大查看</Text>
                       </Group>
-                      <ScrollArea.Autosize mah={320}>
-                        <Box p="sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                          {visualData.imageUrls.map((url, index) => (
-                            <Box 
-                              key={index} 
-                              style={{ 
-                                aspectRatio: '3/4', 
-                                borderRadius: 8, 
-                                overflow: 'hidden', 
-                                backgroundColor: 'var(--mantine-color-gray-2)',
-                                cursor: 'pointer',
-                                transition: 'transform 0.2s, box-shadow 0.2s',
-                                position: 'relative',
-                              }}
-                              onClick={() => {
-                                setCurrentImageIndex(index);
-                                setImageViewerOpen(true);
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.transform = 'scale(1.02)';
-                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.transform = 'scale(1)';
-                                e.currentTarget.style.boxShadow = 'none';
+                      <Box p="sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                        {visualData.imageUrls.map((url, index) => (
+                          <Box
+                            key={index}
+                            style={{
+                              aspectRatio: '3/4',
+                              borderRadius: 8,
+                              overflow: 'hidden',
+                              backgroundColor: 'var(--mantine-color-gray-2)',
+                              cursor: 'pointer',
+                              transition: 'transform 0.2s, box-shadow 0.2s',
+                              position: 'relative',
+                            }}
+                            onClick={() => {
+                              setCurrentImageIndex(index);
+                              setImageViewerOpen(true);
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.transform = 'scale(1.02)';
+                              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.transform = 'scale(1)';
+                              e.currentTarget.style.boxShadow = 'none';
+                            }}
+                          >
+                            <Image src={url} alt={`第${index + 1}页`} fit="contain" h="100%" />
+                            <Box
+                              style={{
+                                position: 'absolute',
+                                bottom: 4,
+                                right: 4,
+                                background: 'rgba(0,0,0,0.6)',
+                                borderRadius: 4,
+                                padding: '2px 6px'
                               }}
                             >
-                              <Image src={url} alt={`第${index + 1}页`} fit="contain" h="100%" />
-                              <Box 
-                                style={{ 
-                                  position: 'absolute', 
-                                  bottom: 4, 
-                                  right: 4, 
-                                  background: 'rgba(0,0,0,0.6)', 
-                                  borderRadius: 4, 
-                                  padding: '2px 6px' 
-                                }}
-                              >
-                                <Text size="xs" c="white">{index + 1}</Text>
-                              </Box>
+                              <Text size="xs" c="white">{index + 1}</Text>
                             </Box>
-                          ))}
-                        </Box>
-                      </ScrollArea.Autosize>
+                          </Box>
+                        ))}
+                      </Box>
                     </Paper>
                   )}
 
@@ -1088,17 +1070,7 @@ export function DebugPanel() {
                   {testResult.parsedData && testResult.parsedData.length > 0 ? (
                     <Stack gap={4}>
                       {testResult.parsedData.map((item, index) => (
-                        <Paper
-                          key={index}
-                          p="xs"
-                          withBorder
-                          style={{ borderLeftWidth: 3, borderLeftColor: item.matched ? 'var(--mantine-color-text)' : 'var(--mantine-color-gray-4)' }}
-                        >
-                          <Group gap="xs" wrap="nowrap">
-                            <Text size="xs" fw={500} c="brand" style={{ flexShrink: 0 }}>{item.key}</Text>
-                            <Text size="xs" style={{ wordBreak: 'break-all' }}>{item.value}</Text>
-                          </Group>
-                        </Paper>
+                        <ParsedField key={index} label={item.key} value={item.value} />
                       ))}
                     </Stack>
                   ) : (

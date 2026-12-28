@@ -1,4 +1,8 @@
-import { useBookSourceStore as store } from '../renderer/stores/bookSourceStore';
+import { randomUUID } from 'node:crypto';
+import { sourceId, useBookSourceStore as store } from '../renderer/stores/bookSourceStore';
+
+// jsdom does not expose the browser's crypto.randomUUID in every version.
+if (!crypto.randomUUID) Object.defineProperty(crypto, 'randomUUID', { value: randomUUID });
 test('A01 A10 草稿错误不会请求或回退，晚到结果失效，切换不串源', async () => {
   const search = jest
     .fn()
@@ -22,7 +26,8 @@ test('A01 A10 草稿错误不会请求或回退，晚到结果失效，切换不
       }),
   );
   const old = store.getState().runTest();
-  store.getState().selectSource('b');
+  const second = store.getState().sources.find(s => s.bookSourceUrl === 'b')!;
+  store.getState().selectSource(sourceId(second));
   await store.getState().runTestWithParams('search', '新');
   release({ success: false, error: 'old' });
   await old;
@@ -35,7 +40,6 @@ test('分页重复时停止，取消后忽略迟到结果', async () => {
   const search = jest.fn().mockResolvedValue({ success: true, parsedItems: [{bookUrl: '/a'}] });
   window.debugApi = {search} as any;
   store.getState().importSources(JSON.stringify([{bookSourceUrl:'pagination',ruleSearch:{}}]));
-  store.getState().selectSource('pagination');
   store.getState().setTestInput('分页');
   const page = jest.fn();
   await store.getState().runRange(2, 6, 50, page);

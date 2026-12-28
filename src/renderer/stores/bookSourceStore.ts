@@ -206,7 +206,7 @@ function formatParsedData(
   if (!items) return [];
 
   if (typeof items === 'string') {
-    return [{ key: 'content', value: items.substring(0, 500), matched: true }];
+    return [{ key: 'content', value: items, matched: true }];
   }
 
   if (Array.isArray(items)) {
@@ -217,7 +217,7 @@ function formatParsedData(
           if (value) {
             result.push({
               key: `[${index + 1}] ${key}`,
-              value: String(value).substring(0, 200),
+              value: String(value),
               matched: true,
             });
           }
@@ -236,7 +236,7 @@ function formatParsedData(
   if (typeof items === 'object' && items !== null) {
     return Object.entries(items).map(([key, value]) => ({
       key,
-      value: String(value).substring(0, 200),
+      value: String(value),
       matched: !!value,
     }));
   }

@@ -1,3 +1,4 @@
+import { ChapterPreview, ParsedField } from './ResultPreview';
 import { TestHistoryMenu } from './TestHistoryMenu';
 import {
   useBookSourceStore,
@@ -745,32 +746,30 @@ export function XSPreview({
                       ? JSON.stringify(value, mask, 2)
                       : String(mask(key, value) ?? '');
                   return (
-                    <button
-                      className="entry xs-field"
+                    <ParsedField
                       key={key}
-                      title={t ? '查看字段追踪' : key}
-                      onClick={() => {
-                        select(pi);
-                        if (t) field(t);
-                      }}
-                    >
-                      <strong>
-                        [{pages.length > 1 ? p.number + ' · ' : ''}
-                        {i + 1}] {key}
-                      </strong>{' '}
-                      {sensitive.test(key) ? '***' : text || '空'}
-                    </button>
+                      label={`[${pages.length > 1 ? p.number + ' · ' : ''}${i + 1}] ${key}`}
+                      value={sensitive.test(key) ? '***' : text}
+                      onTrace={
+                        t
+                          ? () => {
+                              select(pi);
+                              field(t);
+                            }
+                          : undefined
+                      }
+                    />
                   );
                 })}
               </div>
             ))
           ) : action === 'chapterContent' ? (
-            <div className="novel">
+            <ChapterPreview>
               {rows
                 .filter((x) => !x.p.duplicates[x.i])
                 .map((x) => x.row.content)
                 .join('\n\n')}
-            </div>
+            </ChapterPreview>
           ) : (
             <>
               <Text size="sm" fw={600} p="xs">

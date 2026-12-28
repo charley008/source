@@ -114,10 +114,6 @@
 .xs input[type='number'] {
   width: 59px;
 }
-.xs .novel {
-  white-space: pre-wrap;
-  font: 16px/1.9 'Microsoft YaHei UI';
-}
 .xs .result {
   margin-bottom: 6px;
 }
@@ -462,5 +458,4 @@
 .xs .result .entry {flex:1;border:0;overflow-wrap:anywhere}
 .xs .result .link {flex:none}
 .xs .xs-cover {display:grid;place-items:center;width:48px;height:64px;object-fit:cover;border-radius:5px;background:var(--tint);font-size:11px}
-.xs .entry.xs-field {white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-left:3px solid var(--mantine-color-dimmed);margin-bottom:6px}
 .xs .xs-field strong {color:var(--mantine-color-text);margin-right:6px}
