@@ -59,12 +59,12 @@ export function XSVisual({
     [value, set] = useState(''),
     [error, msg] = useState('');
   const nodes = [
-    ['searchBook', '搜索', IconSearch, 'teal', ['requestInfo']],
+    ['searchBook', '搜索', IconSearch, 'brand', ['requestInfo']],
     [
       'searchBook',
       '搜索解析',
       IconCode,
-      'teal',
+      'brand',
       ['list', 'bookName', 'detailUrl'],
     ],
     ['bookWorld', '发现', IconCompass, 'grape', ['requestInfo']],

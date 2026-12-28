@@ -1,5 +1,5 @@
 import { canLeaveDraft, saveActiveSource } from './saveActiveSource';
-import { sourcePath } from '../stores/bookSourceStore';
+import { sourcePath, sourceLocation } from '../stores/bookSourceStore';
 import { withValidConfig } from '../../shared/xiangse';
 import { useState, useMemo } from 'react';
 import {
@@ -19,14 +19,13 @@ import {
   IconSearch,
   IconPlus,
   IconDeviceFloppy,
-  IconFolderOpen,
   IconDotsVertical,
   IconTrash,
   IconCopy,
   IconDownload,
   IconCircleCheck,
 } from '@tabler/icons-react';
-import { useBookSourceStore } from '../stores/bookSourceStore';
+import { sourceId, useBookSourceStore } from '../stores/bookSourceStore';
 import { detectSourceFormat, SourceFormat } from '../types';
 
 import { Doc, Dict, pretty } from '../../shared/xiangse';
@@ -39,7 +38,8 @@ type XSControls = {
   create: () => void;
   open: () => void;
   valid: boolean;
-  save: () => void;
+  modified: boolean;
+  save: (asCopy?: boolean) => void;
   output: (ext: string, scope: string) => void;
   remove: (doc: Doc, k: string) => void;
   msg: (text: string) => void;
@@ -61,6 +61,8 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
     if (xs) return xs.remove(doc, k);
     if (!confirm('从本机删除「' + k + '」？')) return;
     const copy = { ...doc, ids: { ...doc.ids }, data: { ...doc.data } };
+    copy.files = { ...doc.files };
+    delete copy.files[doc.ids[k]];
     delete copy.ids[k];
     delete copy.data[k];
     const list = docs
@@ -83,6 +85,7 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
   const {
     sources,
     activeSourceId,
+    isModified,
     selectSource,
     createSource,
     importSources,
@@ -103,7 +106,8 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
     return sources.filter(
       (s) =>
         (s.bookSourceName || '').toLowerCase().includes(query) ||
-        (s.bookSourceUrl || '').toLowerCase().includes(query),
+        (s.bookSourceUrl || '').toLowerCase().includes(query) ||
+        sourceLocation(s)?.path.toLowerCase().includes(query),
     );
   }, [sources, searchQuery]);
 
@@ -138,7 +142,7 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
           notifications.show({
             title: '导入成功',
             message: `成功导入 ${count} 个书源`,
-            color: 'teal',
+            color: 'brand',
           });
         } else {
           notifications.show({
@@ -164,7 +168,10 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
           label,
           url: String(data?.sourceUrl || ''),
           active,
-          color: 'teal',
+          color: 'red',
+          location: d.files?.[id],
+          dirty: active && xs?.modified,
+          status: d.files?.[id] === null ? '未保存' : '仅本机',
           format: '香色',
           enabled: !['false', '0'].includes(String(data?.enable)),
           payload: data ? { [label]: withValidConfig(data) } : null,
@@ -181,19 +188,28 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
         };
       }),
     )
-    .filter((r) => (r.label + ' ' + r.url).toLowerCase().includes(query));
+    .filter((r) =>
+      (r.label + ' ' + r.url + ' ' + (r.location?.path || ''))
+        .toLowerCase()
+        .includes(query),
+    );
   const entries = [
     ...rows,
     ...filteredSources.map((source) => {
       const url = source.bookSourceUrl;
+      const id = sourceId(source);
+      const location = sourceLocation(source);
       const f = detectSourceFormat(source),
         other = f === SourceFormat.Yiciyuan;
       return {
-        key: 'legacy:' + url,
+        key: 'legacy:' + id,
+        location,
+        dirty: activeSourceId === id && isModified,
+        status: '未保存',
         url,
         label: source.bookSourceName || '未命名书源',
-        active: !xs && activeSourceId === url,
-        color: other ? 'grape' : 'blue',
+        active: !xs && activeSourceId === id,
+        color: other ? 'grape' : f === SourceFormat.Legado ? 'blue' : 'brand',
         format: other ? '异次元' : f === SourceFormat.Legado ? '阅读' : '其他',
         enabled: other
           ? (source as any).enable
@@ -201,9 +217,9 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
         payload: source,
         select: async (verify = false) => {
           if (xs && !xs.leave()) return;
-          if (activeSourceId !== url) {
+          if (activeSourceId !== id) {
             if (!(await canLeaveDraft())) return;
-            selectSource(url);
+            selectSource(id);
           }
           xs?.close();
           if (verify)
@@ -214,7 +230,7 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
         },
         remove: () => {
           if (confirm('确定删除「' + source.bookSourceName + '」？'))
-            deleteSource(url);
+            deleteSource(id);
         },
       };
     }),
@@ -226,8 +242,7 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
         display: 'flex',
         flexDirection: 'column',
         borderRight: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`,
-        backgroundColor:
-          colorScheme === 'dark' ? theme.colors.dark[7] : theme.white,
+        backgroundColor: 'var(--sidebar-surface)',
       })}
     >
       {/* 标题 */}
@@ -268,12 +283,28 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
       <Box style={{ flex: 1, minHeight: 0, overflowY: 'auto' }} p="xs">
         {entries.map((r) => (
           <div key={r.key} className="xs-source" aria-current={r.active}>
-            <button title={r.label + ' · ' + r.url} onClick={() => r.select()}>
+            <button
+              title={[r.label + ' · ' + r.url, r.location?.path]
+                .filter(Boolean)
+                .join('\n')}
+              onClick={() => r.select()}
+            >
               <Badge size="xs" color={r.color} variant="light">
                 {r.format}
               </Badge>
               <span className="xs-dot" data-off={!r.enabled} />
-              <span className="xs-name">{r.label}</span>
+              <span className="xs-name">
+                {r.dirty && <span title="未保存的修改">● </span>}
+                {r.label}
+                <small>
+                  {r.location
+                    ? r.location.path.split(/[\\/]/).slice(-2).join('/')
+                    : r.status}
+                  {r.location && 'index' in r.location && r.location.index > 0
+                    ? ' · ' + (r.location.index + 1)
+                    : ''}
+                </small>
+              </span>
             </button>
             <Menu position="bottom-end" withinPortal>
               <Menu.Target>
@@ -336,7 +367,7 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
             <Text size="sm" c="dimmed" mb="md">
               {query ? '没有匹配的书源' : '暂无书源'}
             </Text>
-            <Button size="xs" onClick={handleCreate}>
+            <Button color="green.9" size="xs" onClick={handleCreate}>
               创建书源
             </Button>
           </Box>
@@ -371,13 +402,18 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
               variant="subtle"
               onClick={handleImport}
             >
-              <IconFolderOpen size={18} />
+              <span
+                aria-hidden="true"
+                style={{ fontFamily: '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"', fontSize: 19, lineHeight: 1 }}
+              >
+                📁
+              </span>
             </ActionIcon>
           </Tooltip>
           <Tooltip
             label={
               xs
-                ? '保存到本机书源库 (Ctrl+S)'
+                ? '保存文件 (Ctrl+S)'
                 : '保存 (Ctrl+S) · ' +
                   (sourcePath(activeSourceId) || '选择保存位置')
             }
@@ -408,7 +444,11 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
                     <Menu.Item
                       key={ext}
                       disabled={!xs.valid}
-                      onClick={() => xs.output(ext, scope)}
+                      onClick={() =>
+                        scope === '当前源' && ext === 'json'
+                          ? xs.save(true)
+                          : xs.output(ext, scope)
+                      }
                     >
                       导出 {ext.toUpperCase()}
                       {scope === '当前源' && ext === 'json'

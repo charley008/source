@@ -1,3 +1,10 @@
+import type { Action, Dict } from '../../shared/xiangse';
+export type XSHistoryItem = {
+  action: Action;
+  value: string;
+  category?: string[];
+  filters?: Dict;
+};
 import { diagnose } from '../lib/diagnosis';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -18,7 +25,18 @@ import { createDefaultYiciyuanSource } from '../lib/yiciyuanSourceEditConfig';
 import {parseDraft,isPackage} from '../../shared/xiangse'
 let runId=0
 // 本地存储 key
-const STORAGE_KEY = 'book-source-store';
+const STORAGE_KEY = 'book-source-files-v1';
+// Leave the previous library intact for users returning to an older build.
+if (typeof localStorage !== 'undefined' && !localStorage.getItem(STORAGE_KEY)) {
+  try {
+    const old = JSON.parse(localStorage.getItem('book-source-store') || '{}').state;
+    if (old) {
+      const { sources, fileOrigins, ...settings } = old;
+      const paths = fileOrigins?.map(([, origin]: [string, FileOrigin]) => origin.path) || [];
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: { ...settings, paths }, version: 0 }));
+    }
+  } catch { /* Ignore unreadable legacy settings. */ }
+}
 
 // 生成唯一ID（用于日志等）
 const generateId = () => Math.random().toString(36).substring(2, 15);
@@ -97,8 +115,9 @@ declare global {
   interface Window {
     xsApi:import('../../main/preload').XSApi;
     fileApi?: {
+      restoreSources: (file: string) => Promise<{ rows?: AnySource[]; missing?: boolean; invalid?: boolean }>;
       confirmDraft: () => Promise<number>;
-      saveSourceToFile: (filePath: string, content: string, expected?: string) => Promise<{ success: boolean; error?: string }>;
+      saveSourceToFile: (filePath: string, content: string, expected?: { index: number; source: string } | { alias: string | null; source: string }) => Promise<{ success: boolean; error?: string }>;
       selectSavePath: (defaultPath?: string) => Promise<{ success: boolean; filePath?: string; error?: string }>;
       openFile: () => Promise<{ success: boolean; canceled?: boolean; filePath?: string; content?: string; error?: string }>;
     };
@@ -125,6 +144,7 @@ interface BookSourceState {
   testInput: string;
   // 测试历史
   testHistory: string[];
+  xsHistory: Record<string, XSHistoryItem[]>;
   // 是否正在加载
   isLoading: boolean;
   // 测试结果
@@ -224,10 +244,40 @@ function formatParsedData(
   return [];
 }
 
-// One snapshot per opened document, shared by all its source rows.
-type OpenDocument = { path: string; text: string };
-const origins = new Map<string, { file: OpenDocument; index: number }>();
-export const sourcePath = (id: string | null) => id ? origins.get(id)?.file.path : undefined;
+// Keep only file coordinates alongside the persisted source list.
+type FileOrigin = { path: string; index: number };
+let pathOrder: string[] = [];
+const unavailable = new Set<string>();
+// IDs stay outside the book source, so export and HTTP requests keep the original URL.
+const ids = new WeakMap<AnySource, string>();
+const pathKey = (path: string) => path.replace(/\\/g, '/').toLowerCase();
+export function sourceId(source: AnySource): string {
+  let id = ids.get(source);
+  if (!id) {
+    id = crypto.randomUUID();
+    ids.set(source, id);
+  }
+  return id;
+}
+function bindFile(source: AnySource, path: string, index: number) {
+  const id = JSON.stringify([pathKey(path), index]);
+  ids.set(source, id);
+  origins.set(id, {path, index});
+  return id;
+}
+export function sourceLocation(source: AnySource) {
+  return origins.get(sourceId(source));
+}
+
+function rememberPath(path: string) {
+  pathOrder = [...pathOrder.filter(item => pathKey(item) !== pathKey(path)), path];
+}
+function openPaths() {
+  const used = new Set([...origins.values()].map(o => o.path));
+  return pathOrder.filter(path => used.has(path) || unavailable.has(path));
+}
+const origins = new Map<string, FileOrigin>();
+export const sourcePath = (id: string | null) => id ? origins.get(id)?.path : undefined;
 
 export const useBookSourceStore = create<BookSourceState>()(
   persist(
@@ -241,6 +291,7 @@ export const useBookSourceStore = create<BookSourceState>()(
   testMode: 'search',
   testInput: '',
   testHistory: [],
+  xsHistory: {},
   isLoading: false,
   testResult: null,
   chapterList: [],
@@ -257,7 +308,7 @@ export const useBookSourceStore = create<BookSourceState>()(
   aiAnalysisEnabled: true,
 
   selectSource: (url: string) => {
-    const source = get().sources.find((s) => s.bookSourceUrl === url);
+    const source = get().sources.find((s) => sourceId(s) === url);
     set({
       activeSourceId: url,
       sourceCode: source ? JSON.stringify(source, null, 2) : '',
@@ -278,7 +329,7 @@ export const useBookSourceStore = create<BookSourceState>()(
       : createDefaultSource();
     set((state) => ({
       sources: [...state.sources, newSource],
-      activeSourceId: newSource.bookSourceUrl,
+      activeSourceId: sourceId(newSource),
       sourceCode: JSON.stringify(newSource, null, 2),
       isModified: false,
     }));
@@ -298,36 +349,11 @@ export const useBookSourceStore = create<BookSourceState>()(
       if(!parsed.bookSourceUrl||isPackage(parsed))return false;
       const sources = [...state.sources];
 
-      const origin = origins.get(state.activeSourceId);
-      if (origin && parsed.bookSourceUrl !== state.activeSourceId) {
-        origins.delete(state.activeSourceId);
-        origins.set(parsed.bookSourceUrl, origin);
-      }
-      if (state.activeSourceId.startsWith('temp://')) {
-        const index = sources.findIndex(
-          (s) => s.bookSourceUrl === state.activeSourceId
-        );
-        if (index !== -1) {
-          sources[index] = parsed;
-        }
-        set({
-          sources,
-          activeSourceId: parsed.bookSourceUrl,
-          isModified: false,
-        });
-      } else {
-        const index = sources.findIndex(
-          (s) => s.bookSourceUrl === state.activeSourceId
-        );
-        if (index !== -1) {
-          sources[index] = parsed;
-        }
-        // 如果 bookSourceUrl 发生变化，需要更新 activeSourceId
-        const newActiveId = parsed.bookSourceUrl !== state.activeSourceId 
-          ? parsed.bookSourceUrl 
-          : state.activeSourceId;
-        set({ sources, activeSourceId: newActiveId, isModified: false });
-      }
+      const index = sources.findIndex(s => sourceId(s) === state.activeSourceId);
+      if (index < 0) return false;
+      ids.set(parsed, state.activeSourceId);
+      sources[index] = parsed;
+      set({ sources, isModified: false });
       return true;
     } catch {
       return false;
@@ -337,13 +363,13 @@ export const useBookSourceStore = create<BookSourceState>()(
   deleteSource: (url: string) => {
     origins.delete(url);
     const state = get();
-    const sources = state.sources.filter((s) => s.bookSourceUrl !== url);
+    const sources = state.sources.filter((s) => sourceId(s) !== url);
     let newActiveId = state.activeSourceId;
     let newSourceCode = state.sourceCode;
 
     if (state.activeSourceId === url) {
-      newActiveId = sources[0]?.bookSourceUrl || null;
-      const newSource = sources.find((s) => s.bookSourceUrl === newActiveId);
+      newActiveId = sources.length ? sourceId(sources[0]) : null;
+      const newSource = sources.find((s) => sourceId(s) === newActiveId);
       newSourceCode = newSource ? JSON.stringify(newSource, null, 2) : '';
     }
 
@@ -351,6 +377,7 @@ export const useBookSourceStore = create<BookSourceState>()(
       sources,
       activeSourceId: newActiveId,
       sourceCode: newSourceCode,
+      isModified: state.activeSourceId !== url && state.isModified,
     });
   },
 
@@ -359,33 +386,38 @@ export const useBookSourceStore = create<BookSourceState>()(
     if(!activeSourceId||!window.fileApi)return false;
     const source=parseDraft(sourceCode);
     if(!source?.bookSourceUrl||isPackage(source))throw Error('请检查书源 URL 和 JSON 格式');
-    if(get().sources.some(s=>s.bookSourceUrl===source.bookSourceUrl&&s.bookSourceUrl!==activeSourceId))throw Error('该地址已被其他书源使用');
     const name=String(source.bookSourceName||'booksource').replace(/[\\/:*?"<>|]/g,'_');
     const old = origins.get(activeSourceId);
     const current = !asCopy && old;
     let path: string;
-    let data: any = [source];
+    const original = get().sources.find(item => sourceId(item) === activeSourceId);
     if (current) {
-      path = current.file.path;
-      data = JSON.parse(current.file.text);
-      if (Array.isArray(data)) data[current.index] = source;
-      else data = source;
+      if (!original) throw Error('找不到原书源，请重新打开文件');
+      path = current.path;
     } else {
-      const chosen = await window.fileApi.selectSavePath(old?.file.path || name + '.json');
+      const chosen = await window.fileApi.selectSavePath(old?.path || name + '.json');
       if (chosen.error) throw Error(chosen.error);
       if (!chosen.success || !chosen.filePath) return false;
       path = chosen.filePath;
       if (!/\.json$/i.test(path)) throw Error('请选择 JSON 文件');
-      if ([...origins.values()].some(x => x.file.path.toLowerCase() === path.toLowerCase()))
+      if ([...origins.values()].some(x => pathKey(x.path) === pathKey(path)))
         throw Error('该文件已打开，请使用保存或选择其他文件名');
     }
-    const text = JSON.stringify(data, null, 2);
-    const result = await window.fileApi.saveSourceToFile(path, text, current ? current.file.text : undefined);
+    const result = await window.fileApi.saveSourceToFile(
+      path, JSON.stringify([source], null, 2),
+      current ? { index: current.index, source: JSON.stringify(original) } : undefined,
+    );
     if (!result.success) throw Error(result.error || '文件保存失败');
-    if (current) current.file.text = text;
-    if (get().activeSourceId === activeSourceId && origins.get(activeSourceId) === old) {
-      origins.set(activeSourceId, current || {file:{path,text},index:0});
-      if (get().sourceCode === sourceCode) get().saveCurrentSource();
+    if (original && get().sources.includes(original) && origins.get(activeSourceId) === old) {
+      if (!current) rememberPath(path);
+      origins.delete(activeSourceId);
+      const id = bindFile(source, path, current ? current.index : 0);
+      set(state => ({
+        sources: state.sources.map(item => item === original ? source : item),
+        ...(state.activeSourceId === activeSourceId ? {
+          activeSourceId: id, isModified: state.sourceCode !== sourceCode,
+        } : {}),
+      }));
     }
     return true;
   },
@@ -402,31 +434,29 @@ export const useBookSourceStore = create<BookSourceState>()(
         data = JSON.parse(cleaned);
       }
 
-      if(isPackage(data)){window.dispatchEvent(new CustomEvent('open-xs',{detail:data}));return 1}
+      if(isPackage(data)){window.dispatchEvent(new CustomEvent('open-xs',{detail:{importedPackage:data,filePath}}));return 1}
       const newSources: BookSource[] = Array.isArray(data) ? data : [data];
       if(!newSources.length||newSources.some(s=>!s?.bookSourceUrl||isPackage(s)))return 0;
       const state = get();
-      const sources = [...state.sources];
-
-      const file = filePath && /\.json$/i.test(filePath) ? {path:filePath,text:jsonStr} : null;
-      newSources.forEach((source,index) => {
-        if (file) origins.set(source.bookSourceUrl,{file,index});
-        else origins.delete(source.bookSourceUrl);
-        const existIndex = sources.findIndex(
-          (s) => s.bookSourceUrl === source.bookSourceUrl
-        );
-        if (existIndex !== -1) {
-          sources[existIndex] = source;
-        } else {
-          sources.push(source);
-        }
+      const file = filePath && /\.json$/i.test(filePath) ? filePath : null;
+      const sources = state.sources.filter(item => {
+        const location = sourceLocation(item);
+        if (!file || !location || pathKey(location.path) !== pathKey(file)) return true;
+        origins.delete(sourceId(item));
+        return false;
       });
+      if (file) {
+        rememberPath(file);
+        unavailable.delete(file);
+        newSources.forEach((source,index) => bindFile(source,file,index));
+      }
+      sources.push(...newSources);
 
       // 总是选中第一个导入的书源
       const firstSource = newSources[0];
       set({
         sources,
-        activeSourceId: firstSource.bookSourceUrl,
+        activeSourceId: sourceId(firstSource),
         sourceCode: JSON.stringify(firstSource, null, 2),
         isModified: false,
       });
@@ -441,13 +471,15 @@ export const useBookSourceStore = create<BookSourceState>()(
   exportSources: (urls?: string[]) => {
     const state = get();
     const toExport = urls
-      ? state.sources.filter((s) => urls.includes(s.bookSourceUrl))
+      ? state.sources.filter((s) => urls.includes(sourceId(s)))
       : state.sources;
     return JSON.stringify(toExport, null, 2);
   },
 
   clearAllSources: () => {
     origins.clear();
+    unavailable.clear();
+    pathOrder = [];
     set({
       sources: [],
       activeSourceId: null,
@@ -516,7 +548,7 @@ export const useBookSourceStore = create<BookSourceState>()(
     const token=++runId;
 
     const activeSource = state.sources.find(
-      (s) => s.bookSourceUrl === state.activeSourceId
+      (s) => sourceId(s) === state.activeSourceId
     );
     if (!activeSource) {
       get().addLog({
@@ -530,9 +562,7 @@ export const useBookSourceStore = create<BookSourceState>()(
     set({ isLoading: true, testResult: null });
 
     // 添加到历史
-    const history = state.testHistory.includes(state.testInput)
-      ? state.testHistory
-      : [state.testInput, ...state.testHistory].slice(0, 20);
+    const history = [state.testInput, ...state.testHistory.filter(item => item !== state.testInput)].slice(0, 20);
     set({ testHistory: history });
 
     const modeNames: Record<string, string> = {
@@ -714,13 +744,14 @@ export const useBookSourceStore = create<BookSourceState>()(
   toggleSourceEnabled: (url: string) => {
     set((state) => ({
       sources: state.sources.map((s) => {
-        if (s.bookSourceUrl !== url) return s;
+        if (sourceId(s) !== url) return s;
         // 根据源格式切换不同的启用字段
         const format = detectSourceFormat(s);
-        if (format === SourceFormat.Yiciyuan) {
-          return { ...s, enable: !(s as YiciyuanSource).enable };
-        }
-        return { ...s, enabled: !(s as BookSource).enabled };
+        const changed = format === SourceFormat.Yiciyuan
+          ? { ...s, enable: !(s as YiciyuanSource).enable }
+          : { ...s, enabled: !(s as BookSource).enabled };
+        ids.set(changed, url);
+        return changed;
       }),
     }));
   },
@@ -794,22 +825,27 @@ export const useBookSourceStore = create<BookSourceState>()(
   getCurrentSourceFormat: () => {
     const state = get();
     if (!state.activeSourceId) return SourceFormat.Legado;
-    const source = state.sources.find(s => s.bookSourceUrl === state.activeSourceId);
+    const source = state.sources.find(s => sourceId(s) === state.activeSourceId);
     return source ? detectSourceFormat(source) : SourceFormat.Legado;
   },
 
   // 获取指定源的格式
   getSourceFormat: (url: string) => {
-    const source = get().sources.find(s => s.bookSourceUrl === url);
+    const source = get().sources.find(s => sourceId(s) === url);
     return source ? detectSourceFormat(source) : SourceFormat.Legado;
   },
 }),
     {
       name: STORAGE_KEY,
-      // 只持久化需要保存的字段
+      merge: (saved, state) => {
+        const { paths, ...settings } = (saved ?? {}) as Partial<BookSourceState> & { paths?: string[] };
+        pathOrder = Array.isArray(paths) ? paths : [];
+        return { ...state, ...settings, sources: [] };
+      },
       partialize: (state) => ({
-        sources: state.sources,
+        paths: openPaths(),
         testHistory: state.testHistory,
+        xsHistory: state.xsHistory,
         requestHeaders: state.requestHeaders,
         editorViewMode: state.editorViewMode,
         themeMode: state.themeMode,
@@ -818,6 +854,19 @@ export const useBookSourceStore = create<BookSourceState>()(
     }
   )
 );
+
+export async function restoreSourceFiles() {
+  if (!window.fileApi?.restoreSources) return;
+  const sources = new Map<string, AnySource>();
+  for (const path of new Set(pathOrder)) {
+    const result = await window.fileApi.restoreSources(path);
+    if (result.invalid) unavailable.add(path);
+    result.rows?.forEach((source, index) => {
+      sources.set(bindFile(source, path, index), source);
+    });
+  }
+  useBookSourceStore.setState({ sources: [...sources.values()] });
+}
 
 useBookSourceStore.subscribe((state,old)=>{
  if(state.sourceCode!==old.sourceCode||state.activeSourceId!==old.activeSourceId){

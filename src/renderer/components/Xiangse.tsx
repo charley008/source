@@ -1,7 +1,8 @@
+import { JsonEditor, type JsonEditorHandle } from './JsonEditor';
 import { XSFormat } from './XSVisual';
 import { XSEditorBar, XSFields } from './XSFields';
 import { flushSync } from 'react-dom';
-import { useDebuggerLayout, rows } from './useDebuggerLayout';
+import type { DebuggerLayout } from './useDebuggerLayout';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Group, Modal, Text, TextInput } from '@mantine/core';
 import { Allotment } from 'allotment';
@@ -26,18 +27,16 @@ import { load, storage, download } from './sourceFiles';
 import './xiangse.css';
 import { template } from '../../shared/xiangseAI';
 export function Xiangse({
+  layout,
   initial,
   close,
 }: {
+  layout: DebuggerLayout;
   initial: Dict;
   close: () => void;
 }) {
   const [consoleNode, mountConsole] = useState<HTMLDivElement | null>(null);
-  const [ai, toggleAI] = useState(() => window.innerWidth >= 1320);
-  const [left, showLeft] = useState(true);
-  const [right, showRight] = useState(true);
-  const [bottom, showBottom] = useState(true);
-  const columns = useDebuggerLayout(ai, left, right);
+
   const [library, setLibrary] = useState(() => {
     const state = load();
     if (
@@ -54,7 +53,11 @@ export function Xiangse({
   const [draft, setDraft] = useState<string>();
   const code = draft ?? (doc ? pretty({ [alias]: doc.data[alias] }) : '');
   const [message, msg] = useState('');
-  const [pending, setPending] = useState<Dict>();
+  const [pending, setPending] = useState<{
+    data: Dict;
+    path?: string;
+    bare: boolean;
+  }>();
   const [rename, setRename] = useState('');
   const [filterVersion, resetFilter] = useState(0);
   const [testTarget, setTestTarget] = useState<{
@@ -68,7 +71,7 @@ export function Xiangse({
     setDraft(text);
     msg('');
   }
-  const editor = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<JsonEditorHandle>(null);
   const summary = useRef<(() => string) | null>(null);
   const sequence = useRef(0);
   let updated: Doc | undefined, problem: any;
@@ -99,12 +102,15 @@ export function Xiangse({
   }
   const safe = () =>
     draft === undefined || window.confirm('放弃尚未保存的修改？');
-  function insert(data: Dict, choice?: string) {
+  function insert(data: Dict, path?: string, bare = false, choice?: string) {
+    const origin = (key: string) =>
+      path ? { path, alias: bare ? null : key } : null;
+    const original = new Map<string, string>();
     const conflict = Object.keys(data).find(
       (k) => isSource(data[k]) && docs.some((d) => Object.hasOwn(d.ids, k)),
     );
     if (conflict && !choice) {
-      setPending(data);
+      setPending({ data, path, bare });
       setRename(conflict + ' (2)');
       return;
     }
@@ -127,19 +133,30 @@ export function Xiangse({
           list.some((d) => Object.hasOwn(d.ids, k))
         )
           k += ' (2)';
+        original.set(k, key);
         Object.defineProperty(incoming, k, {
           value: data[key],
           enumerable: true,
           configurable: true,
         });
       } else if (choice === '覆盖') {
-        list[index] = { ...old, data: { ...old.data, [key]: data[key] } };
+        list[index] = {
+          ...old,
+          files: { ...old.files, [old.ids[key]]: origin(key) },
+          data: { ...old.data, [key]: data[key] },
+        };
         focus = old.ids[key];
       }
       delete incoming[key];
     }
     if (isPackage(incoming)) {
       const added = documentOf(incoming);
+      added.files = Object.fromEntries(
+        Object.entries(added.ids).map(([k, id]) => [
+          id,
+          origin(original.get(k) ?? k),
+        ]),
+      );
       list.push(added);
       focus = Object.values(added.ids)[0];
     }
@@ -157,7 +174,9 @@ export function Xiangse({
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
-    if (isPackage(initial)) insert(initial);
+    if (isPackage(initial.importedPackage))
+      insert(initial.importedPackage, initial.filePath);
+    else if (isPackage(initial)) insert(initial);
     else if (initial.create === true) create();
   }, []);
   function locate(path: string[], pos?: number) {
@@ -167,10 +186,7 @@ export function Xiangse({
     for (let len = path.length - 1; !n && tree && len >= 0; len--)
       n = findNodeAtLocation(tree, [name, ...path.slice(0, len)]);
     const at = pos ?? n?.offset ?? 0;
-    const el = editor.current!;
-    el.focus();
-    el.setSelectionRange(at, at + (pos != null ? 1 : n?.length || 1));
-    el.scrollTop = Math.max(0, (code.slice(0, at).split('\n').length - 5) * 21);
+    editor.current?.locate(at, pos != null ? 1 : n?.length || 1);
   }
   async function open() {
     if (!safe()) return;
@@ -179,12 +195,12 @@ export function Xiangse({
       if (r.canceled) return;
       if (!r.content) throw Error(r.error || '空文件');
       const data = parseDraft(r.content);
-      if (isPackage(data)) insert(data);
+      if (isPackage(data)) insert(data, r.filePath);
       else if (
         isSource(data) &&
         confirm('检测到动作配置，缺少外层别名。按香色导入？')
       )
-        insert({ [data.sourceName || '未命名']: data });
+        insert({ [data.sourceName || '未命名']: data }, r.filePath, true);
       else if (
         (Array.isArray(data) ? data[0] : data)?.bookSourceUrl &&
         confirm('检测到 bookSourceUrl，切换到阅读 / 异次元导入？')
@@ -198,28 +214,60 @@ export function Xiangse({
       msg(String(e));
     }
   }
-  function save() {
-    if (!updated) {
-      locate([], problem?.pos);
-      return;
-    }
-    if (
-      persist(
-        docs.map((d) =>
-          d === doc
-            ? {
-                ...updated!,
-                data: {
-                  ...updated!.data,
-                  [name]: withValidConfig(updated!.data[name]),
-                },
-              }
-            : d,
-        ),
-        selected,
+  const saving = useRef(false);
+  async function save(asCopy = false) {
+    if (!doc || !updated || saving.current) return;
+    saving.current = true;
+    try {
+      const api = window.fileApi!;
+      const origin = asCopy ? null : doc.files?.[selected];
+      let path = origin?.path;
+      if (!path) {
+        const result = await api.selectSavePath(
+          name.replace(/[\\/:*?"<>|]/g, '_') + '.json',
+        );
+        if (result.error) throw Error(result.error);
+        if (!result.success || !result.filePath) return;
+        path = result.filePath;
+        if (!/\.json$/i.test(path)) throw Error('请选择 JSON 文件');
+        if (
+          docs.some((d) =>
+            Object.values(d.files || {}).some(
+              (f) => f?.path.toLowerCase() === path!.toLowerCase(),
+            ),
+          )
+        )
+          throw Error('该文件已打开，请选择其他文件名');
+      }
+      const value = withValidConfig(updated.data[name]);
+      const result = await api.saveSourceToFile(
+        path,
+        pretty({ [name]: value }),
+        origin
+          ? { alias: origin.alias, source: JSON.stringify(doc.data[alias]) }
+          : undefined,
+      );
+      if (!result.success) throw Error(result.error || '保存失败');
+      const saved = {
+        ...updated,
+        data: { ...updated.data, [name]: value },
+        files: {
+          ...updated.files,
+          [selected]: { path, alias: origin?.alias === null ? null : name },
+        },
+      };
+      if (
+        persist(
+          docs.map((d) => (d === doc ? saved : d)),
+          selected,
+        )
       )
-    )
-      msg('已保存到本机 · ' + name);
+        msg('已保存 · ' + path);
+    } catch (error) {
+      msg(String(error));
+    } finally {
+      saving.current = false;
+    }
   }
   async function output(ext: string, scope: string) {
     if (!updated) return;
@@ -258,7 +306,7 @@ export function Xiangse({
       event.preventDefault();
       if (event.repeat) return;
       if (key === 'o') void open();
-      else if (updated && event.shiftKey) void output('json', '当前源');
+      else if (updated && event.shiftKey) void save(true);
       else if (updated) save();
     };
     window.addEventListener('keydown', shortcut);
@@ -268,6 +316,8 @@ export function Xiangse({
     if (!doc || !confirm('从本机删除「' + alias + '」？')) return;
     if (doc.ids[alias] === selected && !safe()) return;
     const copy = { ...doc, ids: { ...doc.ids }, data: { ...doc.data } };
+    copy.files = { ...doc.files };
+    delete copy.files[doc.ids[alias]];
     delete copy.data[alias];
     delete copy.ids[alias];
     const list = docs
@@ -289,14 +339,7 @@ export function Xiangse({
           modified: draft !== undefined,
           leave: () => safe() && close(),
         }}
-        isLeftCollapsed={!left}
-        isRightCollapsed={!right}
-        isBottomCollapsed={!bottom}
-        isAICollapsed={!ai}
-        onToggleLeft={() => showLeft(!left)}
-        onToggleRight={() => showRight(!right)}
-        onToggleBottom={() => showBottom(!bottom)}
-        onToggleAI={() => toggleAI(!ai)}
+        {...layout.toolbar}
       />
       {message && (
         <button className="notice" onClick={() => msg('')}>
@@ -304,15 +347,10 @@ export function Xiangse({
         </button>
       )}
       <div style={{ flex: 1, minHeight: 0 }}>
-        <Allotment vertical defaultSizes={rows}>
-          <Allotment.Pane minSize={360}>
-            <Allotment {...columns}>
-              <Allotment.Pane
-                visible={left}
-                preferredSize={215}
-                minSize={180}
-                maxSize={260}
-              >
+        <Allotment {...layout.rows}>
+          <Allotment.Pane {...layout.workspace}>
+            <Allotment {...layout.columns}>
+              <Allotment.Pane {...layout.sidebar}>
                 <SourceSidebar
                   key={filterVersion}
                   xs={{
@@ -325,6 +363,7 @@ export function Xiangse({
                     save,
                     output,
                     valid: !!updated,
+                    modified: draft !== undefined,
                     remove,
                     msg,
                     leave: safe,
@@ -337,7 +376,7 @@ export function Xiangse({
                   }}
                 />
               </Allotment.Pane>
-              <Allotment.Pane minSize={235} preferredSize="24.8%">
+              <Allotment.Pane {...layout.editor}>
                 {!doc ? (
                   <Group h="100%" justify="center" p="lg">
                     <Text c="dimmed" size="sm" ta="center">
@@ -381,20 +420,17 @@ export function Xiangse({
                       />
                     ) : (
                       <>
-                        <textarea
+                        <JsonEditor
+                          key={selected}
                           ref={editor}
-                          className="xcode"
-                          aria-label="香色源码"
-                          spellCheck={false}
-                          wrap="soft"
+                          label="香色源码"
                           value={code}
-                          disabled={!doc}
-                          onChange={(e) => {
+                          onChange={(text) => {
                             switchTo('text');
-                            changeCode(e.target.value);
+                            changeCode(text);
                           }}
                         />
-                        {problem ? (
+                        {problem && problem.pos == null ? (
                           <button
                             className="notice error"
                             onClick={() => locate([], problem.pos)}
@@ -413,11 +449,7 @@ export function Xiangse({
                   </div>
                 )}
               </Allotment.Pane>
-              <Allotment.Pane
-                visible={right}
-                preferredSize="46.5%"
-                minSize={305}
-              >
+              <Allotment.Pane {...layout.tester}>
                 {doc && (
                   <XSPreview
                     summary={summary}
@@ -436,12 +468,7 @@ export function Xiangse({
                   />
                 )}
               </Allotment.Pane>
-              <Allotment.Pane
-                preferredSize={315}
-                minSize={240}
-                maxSize={460}
-                visible={ai}
-              >
+              <Allotment.Pane {...layout.assistant}>
                 <AIChatPanel
                   xiangse
                   getSummary={() => summary.current?.() || ''}
@@ -452,7 +479,7 @@ export function Xiangse({
               </Allotment.Pane>
             </Allotment>
           </Allotment.Pane>
-          <Allotment.Pane visible={bottom} minSize={94} preferredSize="31%">
+          <Allotment.Pane {...layout.console}>
             <div style={{ height: '100%' }} ref={mountConsole} />
           </Allotment.Pane>
         </Allotment>
@@ -475,7 +502,9 @@ export function Xiangse({
             <Button
               key={x}
               disabled={x === '改名' && !rename.trim()}
-              onClick={() => insert(pending!, x)}
+              onClick={() =>
+                pending && insert(pending.data, pending.path, pending.bare, x)
+              }
             >
               {x}
             </Button>

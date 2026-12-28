@@ -171,7 +171,7 @@ export function SourceFormEditor() {
     return (
       <Box h="100%" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
         <Text c="dimmed" mb="md">请选择或创建一个书源</Text>
-        <Button onClick={() => createSource()}>创建书源</Button>
+        <Button color="green.9" onClick={() => createSource()}>创建书源</Button>
       </Box>
     );
   }

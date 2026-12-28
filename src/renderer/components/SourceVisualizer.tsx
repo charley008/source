@@ -79,7 +79,7 @@ const legadoRuleGroups: RuleGroup[] = [
     key: 'search',
     name: '搜索规则',
     icon: <IconSearch size={16} />,
-    color: 'teal',
+    color: 'brand',
     fields: [
       { key: 'searchUrl', name: '搜索地址', important: true },
     ],
@@ -88,7 +88,7 @@ const legadoRuleGroups: RuleGroup[] = [
     key: 'ruleSearch',
     name: '搜索解析',
     icon: <IconSearch size={16} />,
-    color: 'teal',
+    color: 'brand',
     namespace: 'ruleSearch',
     fields: [
       { key: 'bookList', name: '书籍列表', important: true },
@@ -192,7 +192,7 @@ function RuleValue({ value, maxLength = 100 }: { value: any; maxLength?: number 
     if (val.startsWith('@js:') || val.startsWith('<js>')) return { type: 'JS', color: 'yellow' };
     if (val.startsWith('$.') || val.startsWith('@json:')) return { type: 'JSON', color: 'blue' };
     if (val.startsWith('//') || val.startsWith('@xpath:')) return { type: 'XPath', color: 'grape' };
-    if (val.startsWith('@css:') || val.includes('class.') || val.includes('tag.')) return { type: 'CSS', color: 'teal' };
+    if (val.startsWith('@css:') || val.includes('class.') || val.includes('tag.')) return { type: 'CSS', color: 'brand' };
     if (val.includes('{{') && val.includes('}}')) return { type: '模板', color: 'orange' };
     if (val.startsWith('http://') || val.startsWith('https://')) return { type: 'URL', color: 'cyan' };
     return { type: '文本', color: 'gray' };
@@ -222,7 +222,7 @@ function RuleValue({ value, maxLength = 100 }: { value: any; maxLength?: number 
       </Tooltip>
       <CopyButton value={strValue}>
         {({ copied, copy }) => (
-          <ActionIcon size="xs" variant="subtle" onClick={copy} color={copied ? 'teal' : 'gray'}>
+          <ActionIcon size="xs" variant="subtle" onClick={copy} color={copied ? 'brand' : 'gray'}>
             {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
           </ActionIcon>
         )}
@@ -302,7 +302,7 @@ function RuleGroupPanel({ group, source }: { group: RuleGroup; source: any }) {
               >
                 <Group gap={4} w={100} style={{ flexShrink: 0 }}>
                   {hasValue ? (
-                    <IconCircleCheck size={12} color="var(--mantine-color-teal-6)" />
+                    <IconCircleCheck size={12} color="var(--mantine-color-text)" />
                   ) : (
                     <IconCircleDashed size={12} color="var(--mantine-color-gray-5)" />
                   )}
@@ -343,7 +343,7 @@ export function FlowNode({
   const { colorScheme } = useMantineColorScheme();
 
   const statusColors = {
-    configured: 'teal',
+    configured: 'brand',
     partial: 'yellow',
     empty: 'gray',
   };
@@ -517,14 +517,14 @@ export function SourceVisualizer() {
                   icon={<IconSearch size={24} />}
                   title="搜索"
                   subtitle={source.searchUrl ? '已配置' : '未配置'}
-                  color="teal"
+                  color="brand"
                   status={source.searchUrl ? 'configured' : 'empty'}
                 />
                 <FlowArrow />
                 <FlowNode
                   icon={<IconCode size={24} />}
                   title="搜索解析"
-                  color="teal"
+                  color="brand"
                   status={getModuleStatus('ruleSearch', ['bookList', 'name', 'bookUrl'])}
                 />
               </Group>
@@ -592,7 +592,7 @@ export function SourceVisualizer() {
                     <Tooltip key={group.key} label={`${group.name}: ${configured}/${group.fields.length}`}>
                       <Badge
                         variant="light"
-                        color={configured === group.fields.length ? 'teal' : configured > 0 ? group.color : 'gray'}
+                        color={configured === group.fields.length ? 'brand' : configured > 0 ? group.color : 'gray'}
                         leftSection={group.icon}
                       >
                         {configured}/{group.fields.length}

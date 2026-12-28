@@ -470,7 +470,7 @@ export function XSFields({
         <span>
           {group ? (
             <Badge
-              color={display === '已配置' ? 'teal' : 'gray'}
+              color={display === '已配置' ? 'brand' : 'gray'}
               variant="light"
             >
               {display}

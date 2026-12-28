@@ -1,5 +1,60 @@
 /* 全局样式 - Mantine 版本 */
 
+/* Shared surfaces for both debugger modes. */
+:root[data-mantine-color-scheme] {
+  --on-brand: #fff;
+  --sidebar-surface: #fafbfc;
+  --row-tint: #f5f8fc;
+  --mantine-color-brand-light: #f2f5f8;
+  --mantine-color-brand-light-hover: #e9eef4;
+  --mantine-color-brand-light-color: #252525;
+  --mantine-color-dimmed: #68717d;
+  --mantine-color-default-border: #e2e6eb;
+  --mantine-color-brand-filled-hover: #373737;
+  --separator-border: #e7ebef;
+}
+:root[data-mantine-color-scheme="dark"] {
+  --on-brand: #191919;
+  --sidebar-surface: #191919;
+  --row-tint: rgb(255 255 255 / 6%);
+  --mantine-color-brand-light: rgb(255 255 255 / 9%);
+  --mantine-color-brand-light-hover: rgb(255 255 255 / 14%);
+  --mantine-color-brand-light-color: #efefef;
+  --mantine-color-dimmed: #acacac;
+  --mantine-color-default-border: #404040;
+  --mantine-color-brand-filled-hover: #d9d9d9;
+  --separator-border: #393939;
+}
+
+/* Keep toolbar controls quiet until hovered. */
+[data-toolbar] :is(.mantine-ActionIcon-root, .mantine-Button-root)[data-variant="light"]:not(:hover) {
+  background: transparent;
+  color: var(--mantine-color-text);
+}
+[data-toolbar] .mantine-ActionIcon-root[data-variant="subtle"]:not(:hover):not(:disabled) {
+  color: var(--mantine-color-dimmed);
+}
+[data-toolbar] .mantine-Divider-root {
+  align-self: center;
+  height: 18px;
+}
+:root[data-mantine-color-scheme="light"] .mantine-SegmentedControl-root {
+  background: #f5f7f9;
+}
+:root[data-mantine-color-scheme="light"] .mantine-SegmentedControl-indicator {
+  box-shadow: 0 1px 3px rgb(22 33 48 / 10%), 0 0 0 1px rgb(22 33 48 / 4%);
+}
+:root[data-mantine-color-scheme="light"] .xs-source[aria-current="true"] {
+  background: #eaf1fc;
+  color: #183961;
+}
+:root[data-mantine-color-scheme="light"] .mantine-Input-input:focus-within {
+  border-color: #8596ad;
+}
+:root[data-mantine-color-scheme="light"] .mantine-Input-input::placeholder {
+  color: #828b98;
+}
+
 /* 基础样式 */
 * {
   box-sizing: border-box;
@@ -50,28 +105,11 @@ body {
 }
 
 .sash {
-  background: var(--mantine-color-gray-3) !important;
+  background: transparent !important;
   transition: background 0.15s ease;
 }
-
 .sash:hover {
-  background: var(--mantine-color-teal-6) !important;
-}
-
-[data-mantine-color-scheme="dark"] .sash {
-  background: var(--mantine-color-dark-4) !important;
-}
-
-[data-mantine-color-scheme="dark"] .sash:hover {
-  background: var(--mantine-color-teal-7) !important;
-}
-
-.sash-vertical {
-  width: 4px !important;
-}
-
-.sash-horizontal {
-  height: 4px !important;
+  background: var(--mantine-color-brand-light-hover) !important;
 }
 
 /* Monaco Editor 样式覆盖 */
@@ -81,7 +119,7 @@ body {
 
 /* 禁用选中文本高亮 */
 ::selection {
-  background: var(--mantine-color-teal-light);
+  background: rgb(96 152 221 / 30%);
 }
 
 /* 动画 */
@@ -151,11 +189,11 @@ body {
 }
 
 .list-item.active {
-  background: var(--mantine-color-teal-light);
+  background: var(--mantine-color-brand-light);
 }
 
 [data-mantine-color-scheme="dark"] .list-item.active {
-  background: var(--mantine-color-teal-light);
+  background: var(--mantine-color-brand-light);
 }
 
 /* 代码块样式 */
@@ -204,4 +242,16 @@ body {
 
 .category-error {
   background: var(--mantine-color-red-6);
+}
+
+.mantine-Switch-track[data-checked] { --switch-thumb-bg: var(--on-brand); }
+
+.test-history-item {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 5px;
+}
+.test-history-item:hover {
+  background: var(--mantine-color-brand-light);
 }

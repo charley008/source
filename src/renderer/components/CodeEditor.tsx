@@ -1,11 +1,11 @@
-import { useLayoutEffect, useCallback, useRef, useState } from 'react';
+import { JsonEditor } from './JsonEditor';
+import { useCallback } from 'react';
 import {
   Box,
   Group,
   Text,
   Button,
   SegmentedControl,
-  Paper,
   useMantineColorScheme,
 } from '@mantine/core';
 import {
@@ -13,7 +13,6 @@ import {
   IconTable,
   IconGitBranch,
   IconSparkles,
-  IconHelp,
 } from '@tabler/icons-react';
 import { useBookSourceStore } from '../stores/bookSourceStore';
 import { SourceFormEditor } from './SourceFormEditor';
@@ -63,34 +62,6 @@ export function CodeEditor() {
   } = useBookSourceStore();
 
   const { colorScheme } = useMantineColorScheme();
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const gutter = useRef<HTMLDivElement>(null);
-  const [line, setLine] = useState(1);
-  const syncLine = () => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const n = el.value.slice(0, el.selectionStart).split('\n').length;
-    setLine(n);
-    el.style.backgroundPositionY = (16 + (n - 1) * 24) + 'px';
-    if (gutter.current) gutter.current.style.transform = 'translateY(-' + el.scrollTop + 'px)';
-  };
-  useLayoutEffect(syncLine, [sourceCode, activeSourceId, editorViewMode]);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [tooltip, setTooltip] = useState<{
-    visible: boolean;
-    x: number;
-    y: number;
-    doc: FieldDoc | null;
-  }>({ visible: false, x: 0, y: 0, doc: null });
-
-  const handleContainerClick = useCallback((e: React.MouseEvent) => {
-    if (e.target !== textareaRef.current && textareaRef.current) {
-      setTimeout(() => {
-        textareaRef.current?.focus();
-      }, 0);
-    }
-  }, []);
-
   const formatCode = useCallback(() => {
     try {
       const formatted = JSON.stringify(JSON.parse(sourceCode), null, 2);
@@ -100,104 +71,23 @@ export function CodeEditor() {
     }
   }, [sourceCode, updateSourceCode]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.ctrlKey && e.key === 'b') {
-      e.preventDefault();
-      formatCode();
-    }
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      const textarea = textareaRef.current;
-      if (textarea) {
-        const start = textarea.selectionStart;
-        const end = textarea.selectionEnd;
-        const newValue = sourceCode.substring(0, start) + '  ' + sourceCode.substring(end);
-        updateSourceCode(newValue);
-        setTimeout(() => {
-          textarea.selectionStart = textarea.selectionEnd = start + 2;
-        }, 0);
-      }
-    }
-  };
-
-  const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLTextAreaElement>) => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-
-      const rect = textarea.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-
-      const lineHeight = 24;
-      const charWidth = 8.4;
-      const paddingTop = 16;
-      const paddingLeft = 16;
-
-      const lineIndex = Math.floor((y - paddingTop + textarea.scrollTop) / lineHeight);
-      const charIndex = Math.floor((x - paddingLeft + textarea.scrollLeft) / charWidth);
-
-      const lines = sourceCode.split('\n');
-      if (lineIndex < 0 || lineIndex >= lines.length) {
-        setTooltip((prev) => ({ ...prev, visible: false }));
-        return;
-      }
-
-      const line = lines[lineIndex];
-      const fieldMatch = line.match(/"([^"]+)"\s*:/);
-      if (fieldMatch) {
-        const fieldStart = line.indexOf('"' + fieldMatch[1] + '"');
-        const fieldEnd = fieldStart + fieldMatch[1].length + 2;
-
-        if (charIndex >= fieldStart && charIndex <= fieldEnd) {
-          let braceCount = 0;
-          let parentKey: string | undefined;
-
-          for (let i = lineIndex; i >= 0; i--) {
-            const prevLine = lines[i];
-            for (let j = prevLine.length - 1; j >= 0; j--) {
-              if (prevLine[j] === '}') braceCount++;
-              if (prevLine[j] === '{') {
-                braceCount--;
-                if (braceCount < 0) {
-                  const parentMatch = prevLine.match(/"([^"]+)"\s*:\s*\{/);
-                  if (parentMatch) {
-                    parentKey = parentMatch[1];
-                  }
-                  break;
-                }
-              }
-            }
-            if (braceCount < 0) break;
-          }
-
-          const doc = getFieldDocByKey(fieldMatch[1], parentKey);
-          if (doc) {
-            setTooltip({
-              visible: true,
-              x: e.clientX,
-              y: e.clientY - 10,
-              doc,
-            });
-            return;
-          }
-        }
-      }
-
-      setTooltip((prev) => ({ ...prev, visible: false }));
-    },
-    [sourceCode]
-  );
-
-  const handleMouseLeave = () => {
-    setTooltip((prev) => ({ ...prev, visible: false }));
-  };
-
   if (!activeSourceId) {
     return (
-      <Box h="100%" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-        <Text c="dimmed" mb="md">请选择或创建一个书源</Text>
-        <Button onClick={() => createSource()}>创建书源</Button>
+      <Box
+        h="100%"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text c="dimmed" mb="md">
+          请选择或创建一个书源
+        </Text>
+        <Button color="green.9" onClick={() => createSource()}>
+          创建书源
+        </Button>
       </Box>
     );
   }
@@ -212,7 +102,8 @@ export function CodeEditor() {
         wrap="nowrap"
         style={(theme) => ({
           borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`,
-          backgroundColor: colorScheme === 'dark' ? theme.colors.dark[7] : theme.white,
+          backgroundColor:
+            colorScheme === 'dark' ? theme.colors.dark[7] : theme.white,
           width: '100%',
         })}
       >
@@ -222,68 +113,70 @@ export function CodeEditor() {
           size="sm"
           style={{ flex: '0 0 80%' }}
           data={[
-            { label: <Group gap={6}><IconCode size={16} /><span>文本</span></Group>, value: 'text' },
-            { label: <Group gap={6}><IconTable size={16} /><span>表格</span></Group>, value: 'table' },
-            { label: <Group gap={6}><IconGitBranch size={16} /><span>可视化</span></Group>, value: 'visual' },
+            {
+              label: (
+                <Group gap={6}>
+                  <IconCode size={16} />
+                  <span>文本</span>
+                </Group>
+              ),
+              value: 'text',
+            },
+            {
+              label: (
+                <Group gap={6}>
+                  <IconTable size={16} />
+                  <span>表格</span>
+                </Group>
+              ),
+              value: 'table',
+            },
+            {
+              label: (
+                <Group gap={6}>
+                  <IconGitBranch size={16} />
+                  <span>可视化</span>
+                </Group>
+              ),
+              value: 'visual',
+            },
           ]}
         />
 
-        <Button variant="subtle" size="sm" leftSection={<IconSparkles size={16} />} onClick={formatCode} style={{ flex: '0 0 10%', minWidth: 'fit-content' }}>
+        <Button
+          variant="subtle"
+          size="sm"
+          leftSection={<IconSparkles size={16} />}
+          onClick={formatCode}
+          style={{ flex: '0 0 10%', minWidth: 'fit-content' }}
+        >
           格式化
         </Button>
       </Group>
 
       {/* 编辑器内容区 */}
       <Box
-        ref={containerRef}
-        style={{ flex: 1, position: 'relative', overflow: 'hidden' }}
-        onClick={editorViewMode === 'text' ? handleContainerClick : undefined}
+        style={{
+          flex: 1,
+          position: 'relative',
+          overflow: 'hidden',
+          display: 'flex',
+        }}
+        onKeyDown={(e) => {
+          if (editorViewMode === 'text' && e.ctrlKey && e.key === 'b') {
+            e.preventDefault();
+            formatCode();
+          }
+        }}
       >
         {editorViewMode === 'text' && (
-          <Box style={{ position: 'absolute', inset: 0, overflow: 'hidden', display: 'flex' }}>
-            <Box aria-hidden style={{background:'var(--mantine-color-default-hover)',borderRight:'1px solid var(--mantine-color-default-border)',overflow:'hidden',flexShrink:0}}>
-              <div ref={gutter} style={{padding:'16px 10px',minWidth:44,textAlign:'right',font:'13px/24px var(--mantine-font-family-monospace)',userSelect:'none',color:'var(--mantine-color-dimmed)'}}>
-                {sourceCode.split('\n').map((_,i) => <div key={i} style={line===i+1 ? {color:'var(--mantine-color-teal-6)',fontWeight:700} : undefined}>{i+1}</div>)}
-              </div>
-            </Box>
-            <textarea
-              key={activeSourceId}
-              wrap="off"
-              aria-label="书源 JSON"
-              onScroll={syncLine}
-              onSelect={syncLine}
-              ref={textareaRef}
-              style={{
-                display: 'block',
-                height: '100%', minWidth: 0, boxSizing:'border-box',
-                width: '100%',
-                resize: 'none',
-                border: 'none',
-                backgroundColor: colorScheme === 'dark' ? 'var(--mantine-color-dark-7)' : 'var(--mantine-color-white)',
-                color: colorScheme === 'dark' ? 'var(--mantine-color-gray-1)' : 'var(--mantine-color-dark-9)',
-                padding: 16,
-                fontFamily: 'var(--mantine-font-family-monospace)',
-                fontSize: 13,
-                lineHeight: '24px',
-                caretColor: 'var(--mantine-color-teal-6)',
-                backgroundImage: 'linear-gradient(rgba(18,184,134,.08),rgba(18,184,134,.08))',
-                backgroundSize: '100% 24px', backgroundRepeat: 'no-repeat', backgroundAttachment: 'local',
-                outline: 'none',
-              }}
-              value={sourceCode}
-              onChange={(e) => updateSourceCode(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onMouseMove={handleMouseMove}
-              onMouseLeave={handleMouseLeave}
-              onFocus={() => {
-                if (textareaRef.current) {
-                  textareaRef.current.style.pointerEvents = 'auto';
-                }
-              }}
-              spellCheck={false}
-              placeholder="在此编辑书源 JSON..."
-            />
-          </Box>
+          <JsonEditor
+            key={activeSourceId}
+            label="书源 JSON"
+            value={sourceCode}
+            onChange={updateSourceCode}
+            fieldDoc={getFieldDocByKey}
+          />
         )}
 
         {editorViewMode === 'table' && (
@@ -296,48 +189,6 @@ export function CodeEditor() {
           <Box style={{ position: 'absolute', inset: 0, overflow: 'auto' }}>
             <SourceVisualizer />
           </Box>
-        )}
-
-        {/* 悬停提示框 */}
-        {tooltip.visible && tooltip.doc && (
-          <Paper
-            shadow="md"
-            p="sm"
-            withBorder
-            style={{
-              position: 'fixed',
-              left: tooltip.x + 10,
-              top: tooltip.y - 80,
-              maxWidth: 400,
-              zIndex: 1000,
-              pointerEvents: 'none',
-            }}
-          >
-            <Group gap="xs" mb={4}>
-              <IconHelp size={16} color="var(--mantine-color-teal-6)" />
-              <Text size="sm" fw={600}>{tooltip.doc.name}</Text>
-            </Group>
-            <Text size="xs" c="dimmed">{tooltip.doc.description}</Text>
-            {tooltip.doc.example && (
-              <Box mt="xs">
-                <Text size="xs" c="dimmed" component="span">示例: </Text>
-                <Text
-                  size="xs"
-                  component="code"
-                  style={{
-                    backgroundColor: 'var(--mantine-color-gray-1)',
-                    padding: '2px 4px',
-                    borderRadius: 4,
-                  }}
-                >
-                  {tooltip.doc.example}
-                </Text>
-              </Box>
-            )}
-            {tooltip.doc.tips && (
-              <Text size="xs" c="teal" mt={4}>{tooltip.doc.tips}</Text>
-            )}
-          </Paper>
         )}
       </Box>
     </Box>

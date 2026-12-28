@@ -47,7 +47,8 @@ export function parseDraft(text: string) {
     );
   }
 }
-export type Doc = { id: string; data: Dict; ids: Record<string, string> };
+export type XSOrigin = {path: string; alias: string | null};
+export type Doc = { files?: Record<string, XSOrigin | null>; id: string; data: Dict; ids: Record<string, string> };
 export function documentOf(
   data: Dict,
   id = () => crypto.randomUUID() as string,

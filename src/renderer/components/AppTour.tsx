@@ -25,7 +25,7 @@ const StepContent = ({ step }: { step: number }) => {
     // Step 0: 欢迎
     <Stack gap="sm" key={0}>
       <Group gap="xs">
-        <ThemeIcon size="lg" radius="xl" variant="gradient" gradient={{ from: 'teal', to: 'cyan' }}>
+        <ThemeIcon size="lg" radius="xl" variant="gradient" gradient={{ from: 'brand', to: 'cyan' }}>
           <IconRocket size={20} />
         </ThemeIcon>
         <Text fw={600} size="lg">欢迎使用书源调试器</Text>
@@ -33,7 +33,7 @@ const StepContent = ({ step }: { step: number }) => {
       <Text size="sm" c="dimmed">
         这是一个强大的 Legado / 异次元 书源调试工具，让我们快速了解核心功能。
       </Text>
-      <Badge variant="light" color="teal" size="sm">预计 1 分钟</Badge>
+      <Badge variant="light" color="brand" size="sm">预计 1 分钟</Badge>
     </Stack>,
     // Step 1: 书源管理
     <Stack gap="sm" key={1}>
@@ -67,7 +67,7 @@ const StepContent = ({ step }: { step: number }) => {
         <Text size="sm">• <strong>异次元 → Legado</strong>：反向转换</Text>
         <Text size="sm">• 转化后可在两种阅读器中使用</Text>
       </Stack>
-      <Box mt="xs" p="xs" style={{ background: 'rgba(255,255,255,0.05)', borderRadius: 6 }}>
+      <Box mt="xs" p="xs" style={{ background: 'var(--row-tint)', borderRadius: 6 }}>
         <Text size="xs" c="dimmed">💡 转化是幂等的，多次转化结果一致</Text>
       </Box>
     </Stack>,
@@ -101,7 +101,7 @@ const StepContent = ({ step }: { step: number }) => {
         <Text size="sm">• <strong>发现</strong>：测试分类浏览</Text>
         <Text size="sm">• <strong>详情/目录/正文</strong>：逐级测试</Text>
       </Stack>
-      <Box mt="xs" p="xs" style={{ background: 'rgba(255,255,255,0.05)', borderRadius: 6 }}>
+      <Box mt="xs" p="xs" style={{ background: 'var(--row-tint)', borderRadius: 6 }}>
         <Text size="xs" c="dimmed">💡 右侧 <strong>AI 开关</strong>：开启后测试结果自动发送给 AI 分析</Text>
       </Box>
       <Text size="xs" c="dimmed">💡 点击结果可自动跳转下一步测试</Text>
@@ -122,7 +122,7 @@ const StepContent = ({ step }: { step: number }) => {
         <Text size="sm">• AI 诊断规则问题并提供修复建议</Text>
         <Text size="sm">• 支持多轮对话，持续优化规则</Text>
       </Stack>
-      <Box mt="xs" p="xs" style={{ background: 'rgba(255,255,255,0.05)', borderRadius: 6 }}>
+      <Box mt="xs" p="xs" style={{ background: 'var(--row-tint)', borderRadius: 6 }}>
         <Text size="xs" c="dimmed">💡 在输入框输入网站地址，AI 会自动分析页面结构生成规则</Text>
       </Box>
     </Stack>,
@@ -141,14 +141,14 @@ const StepContent = ({ step }: { step: number }) => {
         <Text size="sm">• 填入对应的 <strong>API Key</strong></Text>
         <Text size="sm">• 选择合适的模型</Text>
       </Stack>
-      <Box mt="xs" p="xs" style={{ background: 'rgba(255,255,255,0.05)', borderRadius: 6 }}>
+      <Box mt="xs" p="xs" style={{ background: 'var(--row-tint)', borderRadius: 6 }}>
         <Text size="xs" c="dimmed">⚙️ 推荐使用 GitHub Copilot 或 DeepSeek，性价比高</Text>
       </Box>
     </Stack>,
     // Step 7: 保存
     <Stack gap="sm" key={7}>
       <Group gap="xs">
-        <ThemeIcon size="md" radius="xl" color="teal">
+        <ThemeIcon size="md" radius="xl" color="brand">
           <IconDeviceFloppy size={16} />
         </ThemeIcon>
         <Text fw={600}>保存书源</Text>
@@ -226,7 +226,7 @@ function TourNavigation() {
         <Button
           variant="filled"
           size="xs"
-          color="teal"
+          color="brand"
           rightSection={isLast ? <IconCheck size={14} /> : <IconArrowRight size={14} />}
           onClick={handleNext}
         >
@@ -270,8 +270,8 @@ export function AppTourProvider({ children }: { children: ReactNode }) {
       styles={{
         popover: (base) => ({
           ...base,
-          backgroundColor: '#1a1b1e',
-          color: '#c1c2c5',
+          backgroundColor: 'var(--mantine-color-body)',
+          color: 'var(--mantine-color-text)',
           borderRadius: 12,
           padding: 20,
           maxWidth: 360,

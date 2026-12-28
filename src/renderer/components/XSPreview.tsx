@@ -1,3 +1,8 @@
+import { TestHistoryMenu } from './TestHistoryMenu';
+import {
+  useBookSourceStore,
+  type XSHistoryItem,
+} from '../stores/bookSourceStore';
 import { testSummary } from '../../shared/xiangseAI';
 import { unpack } from '../../shared/filterGroups';
 import { useRef, useState, useEffect } from 'react';
@@ -115,6 +120,32 @@ export function XSPreview({
         'searchBook',
     ),
   );
+  const recent = useBookSourceStore((store) => store.xsHistory[id]) ?? [];
+  function updateRecent(items: XSHistoryItem[]) {
+    useBookSourceStore.setState((store) => ({
+      xsHistory: { ...store.xsHistory, [id]: items },
+    }));
+  }
+  function recall(item: XSHistoryItem) {
+    const next = fresh(item.action);
+    if (item.action === 'searchBook') next.keyword = item.value;
+    else if (item.action === 'bookWorld') {
+      const index = cats.findIndex(
+        (cat) => JSON.stringify(cat) === JSON.stringify(item.category),
+      );
+      if (index < 0 && item.category?.length) {
+        log('该发现分类已不存在');
+        return;
+      }
+      next.category = Math.max(0, index);
+      next.filters = item.filters ?? {};
+    } else {
+      const key = item.action === 'chapterContent' ? 'url' : 'detailUrl';
+      next.context = pretty({ [key]: item.value });
+    }
+    stack([]);
+    change(next);
+  }
   const [history, stack] = useState<State[]>([]);
   const [status, log] = useState('');
   const [busy, loading] = useState(false);
@@ -143,12 +174,15 @@ export function XSPreview({
       : g.items[0]?.value;
   const current = pages[s.page];
   useEffect(() => {
-    summary.current = () => testSummary(
-      [action, ...path],
-      path.reduce((r, k) => r?.[k], source?.[action]),
-      current,
-    );
-    return () => { summary.current = null; };
+    summary.current = () =>
+      testSummary(
+        [action, ...path],
+        path.reduce((r, k) => r?.[k], source?.[action]),
+        current,
+      );
+    return () => {
+      summary.current = null;
+    };
   });
   const [view, setView] = useState('可视化');
   const total = pages.reduce((n, p) => n + p.rows.length, 0);
@@ -215,6 +249,41 @@ export function XSPreview({
     try {
       const query = parseDraft(state.context);
       if (!object(query)) throw Error('上下文必须为 JSON 对象');
+      if (!replay && !append) {
+        const action = state.action;
+        const item: XSHistoryItem = { action, value: '' };
+        if (action === 'searchBook') item.value = state.keyword.trim();
+        else if (action === 'bookWorld') {
+          item.category = cats[state.category] || [];
+          item.filters = state.filters;
+          item.value = [
+            item.category.join(' / ') || '全部',
+            ...Object.values(state.filters),
+          ].join(' · ');
+        } else {
+          item.value = String(
+            action === 'chapterContent'
+              ? query.url || ''
+              : action === 'chapterList'
+                ? query.chapterListUrl ||
+                  query.tocUrl ||
+                  query.detailUrl ||
+                  query.url ||
+                  ''
+                : query.detailUrl || query.url || '',
+          );
+          if (redact(item.value) !== item.value) item.value = '';
+        }
+        if (item.value)
+          updateRecent(
+            [
+              item,
+              ...recent.filter(
+                (old) => old.action !== action || old.value !== item.value,
+              ),
+            ].slice(0, 20),
+          );
+      }
       for (let n = first; n <= last; n++) {
         if (generation.current !== token) return;
         log((replay ? '离线回放' : '测试') + ' · 第 ' + n + ' 页');
@@ -461,8 +530,16 @@ export function XSPreview({
                 />
               )}
             </div>
+            <TestHistoryMenu
+              items={recent}
+              label={(item) => actions[item.action] + ' · ' + item.value}
+              scope="当前香色书源"
+              select={recall}
+              update={updateRecent}
+            />
             <Button
               size="sm"
+              color="green.9"
               leftSection={<IconPlayerPlay size={16} />}
               disabled={!source}
               onClick={() => run()}
@@ -603,8 +680,10 @@ export function XSPreview({
             </Tabs.List>
           </Tabs>
           {current && (
-            <Text size="xs" c={current.error ? 'red' : 'teal'}>
-              {current.request.replay ? '回放' : '联网'} · {current.request.transport || current.request.method || '—'} · {current.request.status || '—'} · {current.ms} ms
+            <Text size="xs" c={current.error ? 'red' : 'green'}>
+              {current.request.replay ? '回放' : '联网'} ·{' '}
+              {current.request.transport || current.request.method || '—'} ·{' '}
+              {current.request.status || '—'} · {current.ms} ms
             </Text>
           )}
         </Group>
@@ -762,7 +841,7 @@ export function XSPreview({
           <div className="xcol">
             <Group className="xsbar" gap={4}>
               <b>调试日志</b>
-              <Text c="teal" size="xs" mr="sm">
+              <Text c="brand" size="xs" mr="sm">
                 香色
               </Text>
               {['分页', '日志', '请求', '响应', '字段', '原生'].map((x) => (

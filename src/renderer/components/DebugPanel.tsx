@@ -1,6 +1,7 @@
+import { TestHistoryMenu } from './TestHistoryMenu';
 import { detectSourceFormat, SourceFormat } from '../types';
 import { NumberInput } from '@mantine/core';
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
 import {
   Box,
   Group,
@@ -39,7 +40,6 @@ import {
   IconFileText,
   IconPhoto,
   IconSparkles,
-  IconHistory,
   IconWorld,
   IconRefresh,
   IconCopy,
@@ -259,7 +259,6 @@ export function DebugPanel() {
 
   const { colorScheme } = useMantineColorScheme();
   const [showConfig, setShowConfig] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [showRequestInfo, setShowRequestInfo] = useState(false);
   const [activeResultTab, setActiveResultTab] = useState<string | null>('visual');
   const hasDocument = testResult?.networkBody !== undefined;
@@ -447,7 +446,52 @@ export function DebugPanel() {
   const [endPage, setEndPage] = useState(3);
   const busy = isLoading || runningRange;
   const [limit, setLimit] = useState(100);
-  useEffect(() => setPage(1), [activeSourceId, testInput, testMode]);
+  const panelScroll = useRef<HTMLDivElement>(null);
+  const listScroll = useRef<HTMLDivElement>(null);
+  const snapshot = () => ({
+    state: { testMode, testInput, testResult, chapterList, currentChapterIndex },
+    page: testResult?.page ?? page, endPage, limit, activeResultTab,
+    top: panelScroll.current?.scrollTop ?? 0,
+    listTop: listScroll.current?.scrollTop ?? 0,
+  });
+  type Step = ReturnType<typeof snapshot>;
+  const [steps, setSteps] = useState<Step[]>([]);
+  const restoring = useRef<Step | null>(null);
+
+  useLayoutEffect(() => {
+    setSteps([]);
+    restoring.current = null;
+  }, [activeSourceId, sourceCode]);
+
+  useLayoutEffect(() => {
+    const step = restoring.current;
+    restoring.current = null;
+    setPage(step?.page ?? 1);
+    if (panelScroll.current) panelScroll.current.scrollTop = step?.top ?? 0;
+    if (listScroll.current) listScroll.current.scrollTop = step?.listTop ?? 0;
+  }, [activeSourceId, testInput, testMode]);
+
+  // Only drill-down actions add a step. Adjacent chapters share the same TOC.
+  const navigate = (mode: TestMode, input: string) => {
+    if (!input || busy || !testResult) return;
+    const step = snapshot();
+    setSteps(previous => [...previous, step]);
+    setActiveResultTab('visual');
+    void runTestWithParams(mode, input);
+  };
+
+  const back = () => {
+    const step = steps.at(-1);
+    if (!step) return;
+    if (busy) stopTest();
+    restoring.current = step;
+    setSteps(steps.slice(0, -1));
+    setEndPage(step.endPage);
+    setLimit(step.limit);
+    setActiveResultTab(step.activeResultTab);
+    setImageViewerOpen(false);
+    useBookSourceStore.setState(step.state);
+  };
   const goPage = (next: number) => {
     setPage(next);
     return runTest(next, limit);
@@ -505,7 +549,12 @@ export function DebugPanel() {
           borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`,
         })}
       >
-        <Text size="sm" fw={600}>规则测试器</Text>
+        <Group gap="xs" wrap="nowrap">
+          <Text size="sm" fw={600}>规则测试器</Text>
+          {steps.length > 0 && (
+            <Button size="compact-xs" variant="default" onClick={back}>返回</Button>
+          )}
+        </Group>
         <Group gap="xs">
           {/* 登录按钮 - 仅当书源配置了 loginUrl 时显示 */}
           {loginStatus.hasLoginUrl && (
@@ -522,9 +571,11 @@ export function DebugPanel() {
           )}
           <Tooltip label={aiAnalysisEnabled ? "开启后，AI对话将附加测试结果数据" : "关闭状态"}>
             <Group gap={4}>
-              <IconSparkles size={14} color={aiAnalysisEnabled ? 'var(--mantine-color-teal-6)' : 'var(--mantine-color-dimmed)'} />
+              <IconSparkles size={14} color={aiAnalysisEnabled ? 'var(--mantine-color-text)' : 'var(--mantine-color-dimmed)'} />
               <Text size="xs" c="dimmed">AI</Text>
               <Switch
+                color="green.9"
+                styles={{ thumb: { backgroundColor: "white" } }}
                 size="xs"
                 checked={aiAnalysisEnabled}
                 onChange={(e) => setAiAnalysisEnabled(e.currentTarget.checked)}
@@ -542,22 +593,22 @@ export function DebugPanel() {
           py={6}
           style={(theme) => ({
             borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`,
-            backgroundColor: 'var(--mantine-color-teal-light)',
+            backgroundColor: 'var(--mantine-color-brand-light)',
           })}
         >
-          <IconSparkles size={14} color="var(--mantine-color-teal-6)" />
+          <IconSparkles size={14} color="var(--mantine-color-text)" />
           <Text size="xs" c="dimmed">
             已缓存 {(testResult.rawResponse.length / 1024).toFixed(1)}KB 响应数据
           </Text>
         </Group>
       )}
 
-      <ScrollArea style={{ flex: 1 }}>
+      <ScrollArea viewportRef={panelScroll} style={{ flex: 1 }}>
         <Stack gap="md" p="sm">
           {/* 测试模式选择 */}
           <SegmentedControl
             value={testMode}
-            onChange={(value) => setTestMode(value as TestMode)}
+            onChange={(value) => { setSteps([]); setTestMode(value as TestMode); }}
             data={testModeOptions}
             size="xs"
             fullWidth
@@ -589,18 +640,18 @@ export function DebugPanel() {
                   onChange={(e) => setTestInput(e.currentTarget.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleTest()}
                   style={{ flex: 1 }}
-                  rightSection={
-                    testHistory.length > 0 && (
-                      <ActionIcon variant="subtle" size="sm" onClick={() => setShowHistory(!showHistory)}>
-                        <IconHistory size={16} />
-                      </ActionIcon>
-                    )
-                  }
                 />
               )}
+              <TestHistoryMenu
+                items={testHistory}
+                scope="阅读 / 异次元"
+                label={item => item}
+                select={setTestInput}
+                update={items => useBookSourceStore.setState({ testHistory: items })}
+              />
               <Button
                 onClick={handleTest}
-                color={busy ? "red" : undefined}
+                color={busy ? "red" : "green.9"}
                 leftSection={busy ? <IconPlayerStop size={16} /> : <IconPlayerPlay size={16} />}
               >
                 {busy ? '停止' : '测试'}
@@ -621,32 +672,6 @@ export function DebugPanel() {
               </Text>
             )}
 
-            {/* 历史记录下拉 */}
-            <Collapse in={showHistory && testHistory.length > 0}>
-              <Paper withBorder p="xs">
-                <Text size="xs" c="dimmed" mb="xs">历史记录</Text>
-                <ScrollArea.Autosize mah={120}>
-                  <Stack gap={4}>
-                    {testHistory.slice(0, 10).map((item, index) => (
-                      <Button
-                        key={index}
-                        variant="subtle"
-                        size="xs"
-                        justify="flex-start"
-                        leftSection={<IconHistory size={14} />}
-                        onClick={() => {
-                          setTestInput(item);
-                          setShowHistory(false);
-                        }}
-                        styles={{ label: { overflow: 'hidden', textOverflow: 'ellipsis' } }}
-                      >
-                        {item}
-                      </Button>
-                    ))}
-                  </Stack>
-                </ScrollArea.Autosize>
-              </Paper>
-            </Collapse>
             {paging && <Group gap="xs">
               <Text size="xs">页码</Text>
               <NumberInput aria-label="页码" size="xs" w={84} min={1} max={999999} allowDecimal={false} value={page} disabled={busy} onChange={v=>setPage(Math.max(1,Math.min(999999,Number(v)||1)))}/>
@@ -724,7 +749,7 @@ export function DebugPanel() {
               {testResult && (
                 <Group gap="xs">
                   <Badge
-                    color={testResult.success ? 'teal' : 'red'}
+                    color={testResult.success ? 'green' : 'red'}
                     variant="light"
                     leftSection={testResult.success ? <IconCircleCheck size={12} /> : <IconCircleX size={12} />}
                     style={{ cursor: 'pointer' }}
@@ -753,7 +778,7 @@ export function DebugPanel() {
             {testResult?.diagnosis && (
               <Paper withBorder px="sm" py={6} mb="xs" role="status">
                 <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}
-                  c={{ success: 'teal', warning: 'orange', error: 'red' }[testResult.diagnosis.level]}>
+                  c={{ success: 'green', warning: 'orange', error: 'red' }[testResult.diagnosis.level]}>
                   {testResult.diagnosis.message}
                 </Text>
               </Paper>
@@ -769,7 +794,7 @@ export function DebugPanel() {
                 <Stack gap={4} style={{ fontFamily: 'monospace' }}>
                   <Group gap="xs">
                     <Text size="xs" c="dimmed" w={60}>状态码:</Text>
-                    <Text size="xs" c={testResult?.success ? 'teal' : 'red'}>
+                    <Text size="xs" c={testResult?.success ? 'green' : 'red'}>
                       {testResult?.statusCode || 'N/A'}
                     </Text>
                   </Group>
@@ -848,7 +873,7 @@ export function DebugPanel() {
                         </Text>
                         <Text size="xs" c="dimmed" ml="auto">点击查看详情</Text>
                       </Group>
-                      <ScrollArea style={{ flex: 1 }}>
+                      <ScrollArea viewportRef={listScroll} style={{ flex: 1 }}>
                         <Stack gap={0}>
                           {visualData.books.map((book, index) => (
                             <Box
@@ -859,7 +884,7 @@ export function DebugPanel() {
                                 borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2]}`,
                                 '&:hover': { backgroundColor: colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[0] },
                               })}
-                              onClick={() => book.bookUrl && runTestWithParams('detail', book.bookUrl)}
+                              onClick={() => book.bookUrl && navigate('detail', book.bookUrl)}
                             >
                               <Group gap="sm" wrap="nowrap">
                                 <Box w={48} h={64} style={{ flexShrink: 0, borderRadius: 4, overflow: 'hidden', backgroundColor: 'var(--mantine-color-gray-2)' }}>
@@ -933,7 +958,7 @@ export function DebugPanel() {
                             fullWidth
                             mt="sm"
                             leftSection={<IconList size={16} />}
-                            onClick={() => runTestWithParams('toc', visualData.bookDetail!.tocUrl)}
+                            onClick={() => navigate('toc', visualData.bookDetail!.tocUrl)}
                           >
                             查看目录
                           </Button>
@@ -952,7 +977,7 @@ export function DebugPanel() {
                           <Text size="xs" c="dimmed" ml="auto">点击查看正文</Text>
                         )}
                       </Group>
-                      <ScrollArea.Autosize mah={240}>
+                      <ScrollArea.Autosize viewportRef={listScroll} mah={240}>
                         <Stack gap={0}>
                           {visualData.chapters.map((chapter, index) => (
                             <Group
@@ -965,7 +990,7 @@ export function DebugPanel() {
                                 borderBottom: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2]}`,
                                 '&:hover': chapter.url ? { backgroundColor: colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[1] } : {},
                               })}
-                              onClick={() => chapter.url && runTestWithParams('content', chapter.url)}
+                              onClick={() => chapter.url && navigate('content', chapter.url)}
                             >
                               <Badge size="sm" variant="light" color="gray">{index + 1}</Badge>
                               <Text size="sm" style={{ flex: 1 }} lineClamp={1}>{chapter.name}</Text>
@@ -1067,10 +1092,10 @@ export function DebugPanel() {
                           key={index}
                           p="xs"
                           withBorder
-                          style={{ borderLeftWidth: 3, borderLeftColor: item.matched ? 'var(--mantine-color-teal-6)' : 'var(--mantine-color-gray-4)' }}
+                          style={{ borderLeftWidth: 3, borderLeftColor: item.matched ? 'var(--mantine-color-text)' : 'var(--mantine-color-gray-4)' }}
                         >
                           <Group gap="xs" wrap="nowrap">
-                            <Text size="xs" fw={500} c="teal" style={{ flexShrink: 0 }}>{item.key}</Text>
+                            <Text size="xs" fw={500} c="brand" style={{ flexShrink: 0 }}>{item.key}</Text>
                             <Text size="xs" style={{ wordBreak: 'break-all' }}>{item.value}</Text>
                           </Group>
                         </Paper>
@@ -1185,7 +1210,7 @@ export function DebugPanel() {
                   <Tooltip label="翻页模式">
                     <ActionIcon 
                       variant={viewMode === 'horizontal' ? 'filled' : 'subtle'}
-                      color={viewMode === 'horizontal' ? 'teal' : 'gray'}
+                      color={viewMode === 'horizontal' ? 'brand' : 'gray'}
                       size="md"
                       onClick={() => setViewMode('horizontal')}
                     >
@@ -1195,7 +1220,7 @@ export function DebugPanel() {
                   <Tooltip label="条漫模式">
                     <ActionIcon 
                       variant={viewMode === 'vertical' ? 'filled' : 'subtle'}
-                      color={viewMode === 'vertical' ? 'teal' : 'gray'}
+                      color={viewMode === 'vertical' ? 'brand' : 'gray'}
                       size="md"
                       onClick={() => setViewMode('vertical')}
                     >
@@ -1247,7 +1272,7 @@ export function DebugPanel() {
                         variant="filled"
                         size="xl"
                         radius="xl"
-                        color="teal"
+                        color="brand"
                         onClick={handlePrevChapter}
                         loading={isLoading}
                       >
@@ -1303,7 +1328,7 @@ export function DebugPanel() {
                         variant="filled"
                         size="xl"
                         radius="xl"
-                        color="teal"
+                        color="brand"
                         onClick={handleNextChapter}
                         loading={isLoading}
                       >
@@ -1325,7 +1350,7 @@ export function DebugPanel() {
                       variant="filled"
                       size="xl"
                       radius="xl"
-                      color="teal"
+                      color="brand"
                       onClick={handlePrevChapter}
                       loading={isLoading}
                       style={{
@@ -1348,7 +1373,7 @@ export function DebugPanel() {
                       variant="filled"
                       size="xl"
                       radius="xl"
-                      color="teal"
+                      color="brand"
                       onClick={handleNextChapter}
                       loading={isLoading}
                       style={{
@@ -1404,7 +1429,7 @@ export function DebugPanel() {
                         borderRadius: 4,
                         overflow: 'hidden',
                         cursor: 'pointer',
-                        border: index === currentImageIndex ? '2px solid var(--mantine-color-teal-5)' : '2px solid transparent',
+                        border: index === currentImageIndex ? '2px solid var(--mantine-color-brand-5)' : '2px solid transparent',
                         opacity: index === currentImageIndex ? 1 : 0.6,
                         transition: 'all 0.2s',
                         flexShrink: 0,

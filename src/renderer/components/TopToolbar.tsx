@@ -21,7 +21,7 @@ import {
   IconMoon,
   IconHelp,
 } from '@tabler/icons-react';
-import { useBookSourceStore } from '../stores/bookSourceStore';
+import { sourceId, useBookSourceStore } from '../stores/bookSourceStore';
 import {
   SourceFormat,
   detectSourceFormat,
@@ -61,7 +61,7 @@ export function TopToolbar({
   const [formatVersion, refreshFormat] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const activeSource = sources.find((s) => s.bookSourceUrl === activeSourceId);
+  const activeSource = sources.find((s) => sourceId(s) === activeSourceId);
 
   const inXS = !!xs;
   useEffect(() => {
@@ -137,7 +137,7 @@ export function TopToolbar({
     notifications.show({
       title: '转换成功',
       message: `已将 ${fromLabel} 图源转换为 ${toLabel} 格式`,
-      color: 'teal',
+      color: 'brand',
     });
   };
 
@@ -177,7 +177,7 @@ export function TopToolbar({
           <Button
             size="xs"
             variant="light"
-            color="teal"
+            color="brand"
             onClick={
               xs ? xs.leave : () => window.dispatchEvent(new Event('open-xs'))
             }
@@ -219,11 +219,11 @@ export function TopToolbar({
           -
         </Text>
         {xs ? (
-          <Text size="sm" c="teal" fw={500}>
+          <Text size="sm" c="brand" fw={500}>
             [香色闺阁]
           </Text>
         ) : !activeSource ? (
-          <Text size="sm" c="blue" fw={500}>
+          <Text size="sm" c="brand" fw={500}>
             [阅读 / 异次元]
           </Text>
         ) : (
@@ -261,7 +261,7 @@ export function TopToolbar({
                 );
               const isYiciyuan = format === SourceFormat.Yiciyuan;
               return (
-                <Text size="sm" c={isYiciyuan ? 'grape' : 'blue'} fw={500}>
+                <Text size="sm" c="brand" fw={500}>
                   [{isYiciyuan ? '异次元' : '阅读'}]
                 </Text>
               );
@@ -272,7 +272,7 @@ export function TopToolbar({
           {xs ? xs.name : activeSource?.bookSourceName}
         </Text>
         {(xs ? xs.modified : isModified) && (
-          <Text title="未保存" c="teal" size="sm">
+          <Text title="未保存" c="blue" size="sm">
             ●
           </Text>
         )}

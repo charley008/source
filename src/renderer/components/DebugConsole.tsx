@@ -164,7 +164,7 @@ export function DebugConsole() {
           <Badge
             size="xs"
             variant="light"
-            color={sourceFormat === SourceFormat.Yiciyuan ? 'grape' : 'blue'}
+            color="brand"
           >
             {sourceFormat === SourceFormat.Yiciyuan ? '异次元图源' : 'Legado'}
           </Badge>

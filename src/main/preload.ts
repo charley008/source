@@ -2,6 +2,19 @@
 /* eslint no-unused-vars: off */
 import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
 
+// Follow Mantine's resolved scheme on startup and on every theme change.
+if (process.platform === 'win32') {
+  const syncFrame = () => {
+    const scheme = document.documentElement?.dataset.mantineColorScheme;
+    if (scheme) ipcRenderer.send('window:theme', scheme);
+  };
+  const observer = new MutationObserver(syncFrame);
+  observer.observe(document, {
+    subtree: true, attributes: true, attributeFilter: ['data-mantine-color-scheme'],
+  });
+  syncFrame();
+}
+
 export type Channels = 'ipc-example' | 'update-status';
 
 const electronHandler = {
@@ -149,8 +162,9 @@ const fileApiHandler = {
   /**
    * 保存书源到文件
    */
+  restoreSources: (file: string) => ipcRenderer.invoke('file:restoreSources', file),
   confirmDraft: () => ipcRenderer.invoke('file:confirmDraft'),
-  saveSourceToFile: (filePath: string, content: string, expected?: string) => {
+  saveSourceToFile: (filePath: string, content: string, expected?: { index: number; source: string } | { alias: string | null; source: string }) => {
     return ipcRenderer.invoke('file:saveSource', filePath, content, expected);
   },
 

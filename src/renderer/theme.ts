@@ -1,23 +1,22 @@
-import { createTheme, MantineColorsTuple } from '@mantine/core';
+import { defaultVariantColorsResolver, createTheme, MantineColorsTuple } from '@mantine/core';
 
-// 自定义绿色主题色（与原项目保持一致）
-const primaryGreen: MantineColorsTuple = [
-  '#e6fff5',
-  '#d0f9e8',
-  '#a3f2d0',
-  '#72ebb5',
-  '#4ae49f',
-  '#30e090',
-  '#1fde87',
-  '#0bc475',
-  '#00ae67',
-  '#009757',
+const graphite: MantineColorsTuple = [
+  '#fafafa', '#f2f2f2', '#e6e6e6', '#d4d4d4', '#a3a3a3',
+  '#737373', '#525252', '#404040', '#292929', '#1b1b1b',
 ];
 
 export const theme = createTheme({
   // 主色调
-  primaryColor: 'teal',
-  primaryShade: { light: 6, dark: 7 },
+  primaryColor: 'brand',
+  variantColorResolver: (input) => {
+    const colors = defaultVariantColorsResolver(input);
+    if (input.variant === 'filled' && (input.color ?? input.theme.primaryColor) === 'brand') {
+      return { ...colors, color: 'var(--on-brand)' };
+    }
+    return colors;
+  },
+  black: '#1c2026',
+  primaryShade: { light: 9, dark: 1 },
   
   // 字体
   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
@@ -98,6 +97,14 @@ export const theme = createTheme({
   
   // 自定义颜色
   colors: {
-    brand: primaryGreen,
+    brand: graphite,
+    gray: [
+      '#fafbfc', '#f4f6f8', '#eef0f3', '#e6e9ed', '#d7dce2',
+      '#9ca4af', '#667180', '#495363', '#303947', '#1d2530',
+    ],
+    dark: [
+      '#efefef', '#d6d6d6', '#aaa', '#858585', '#393939',
+      '#323232', '#292929', '#202020', '#191919', '#131313',
+    ],
   },
 });

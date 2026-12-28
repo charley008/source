@@ -1,5 +1,5 @@
-import { useDebuggerLayout, rows } from './useDebuggerLayout';
-import { useState, useCallback, useEffect } from 'react';
+import { useDebuggerLayout, type DebuggerLayout } from './useDebuggerLayout';
+import { useState, useEffect } from 'react';
 import { Box } from '@mantine/core';
 import { Allotment } from 'allotment';
 import 'allotment/dist/style.css';
@@ -10,157 +10,62 @@ import { DebugPanel } from './DebugPanel';
 import { DebugConsole } from './DebugConsole';
 import { AIChatPanel } from './AIChatPanel';
 
-import {Xiangse} from './Xiangse'
-import type {Dict} from '../../shared/xiangse'
-export function MainLayout(){
- const [xs,setXS]=useState<Dict|null>(null)
- useEffect(()=>{
- const show=(e:Event)=>setXS((e as CustomEvent).detail||{})
- window.addEventListener('open-xs',show)
- return ()=>window.removeEventListener('open-xs',show)
- },[])
- return xs?<Xiangse initial={xs} close={()=>setXS(null)}/>:<LegacyLayout/>
-}
-function LegacyLayout() {
-  // 面板折叠状态
-  const [isLeftCollapsed, setIsLeftCollapsed] = useState(false);
-  const [isRightCollapsed, setIsRightCollapsed] = useState(false);
-  const [isBottomCollapsed, setIsBottomCollapsed] = useState(false);
-  const [isAICollapsed, setIsAICollapsed] = useState(false);
-
-  const columns = useDebuggerLayout(!isAICollapsed, !isLeftCollapsed, !isRightCollapsed);
-  // 保存折叠前的尺寸
-  const [savedLeftSize, setSavedLeftSize] = useState(250);
-  const [savedRightSize, setSavedRightSize] = useState(320);
-  const [savedBottomSize, setSavedBottomSize] = useState(200);
-  const [savedAISize, setSavedAISize] = useState(320);
-
-  // 当前尺寸
-  const [leftSize, setLeftSize] = useState(250);
-  const [rightSize, setRightSize] = useState(320);
-  const [bottomSize, setBottomSize] = useState(200);
-  const [aiSize, setAISize] = useState(320);
-
-  // 切换面板
-  const toggleLeft = useCallback(() => {
-    if (isLeftCollapsed) {
-      setLeftSize(savedLeftSize);
-    } else {
-      setSavedLeftSize(leftSize);
-      setLeftSize(0);
-    }
-    setIsLeftCollapsed(!isLeftCollapsed);
-  }, [isLeftCollapsed, leftSize, savedLeftSize]);
-
-  const toggleRight = useCallback(() => {
-    if (isRightCollapsed) {
-      setRightSize(savedRightSize);
-    } else {
-      setSavedRightSize(rightSize);
-      setRightSize(0);
-    }
-    setIsRightCollapsed(!isRightCollapsed);
-  }, [isRightCollapsed, rightSize, savedRightSize]);
-
-  const toggleBottom = useCallback(() => {
-    if (isBottomCollapsed) {
-      setBottomSize(savedBottomSize);
-    } else {
-      setSavedBottomSize(bottomSize);
-      setBottomSize(0);
-    }
-    setIsBottomCollapsed(!isBottomCollapsed);
-  }, [isBottomCollapsed, bottomSize, savedBottomSize]);
-
-  const toggleAI = useCallback(() => {
-    if (isAICollapsed) {
-      setAISize(savedAISize);
-    } else {
-      setSavedAISize(aiSize);
-      setAISize(0);
-    }
-    setIsAICollapsed(!isAICollapsed);
-  }, [isAICollapsed, aiSize, savedAISize]);
-
-  // 快捷键处理
+import { Xiangse } from './Xiangse';
+import type { Dict } from '../../shared/xiangse';
+export function MainLayout() {
+  const layout = useDebuggerLayout();
+  const [xs, setXS] = useState<Dict | null>(null);
   useEffect(() => {
-    const handleKeydown = (e: KeyboardEvent) => {
-      // Ctrl+B: 切换左侧面板
-      if (e.ctrlKey && e.key === 'b') {
-        e.preventDefault();
-        toggleLeft();
-      }
-      // Ctrl+Shift+D: 切换右侧面板
-      if (e.ctrlKey && e.shiftKey && e.key === 'D') {
-        e.preventDefault();
-        toggleRight();
-      }
-      // Ctrl+`: 切换底部面板
-      if (e.ctrlKey && e.key === '`') {
-        e.preventDefault();
-        toggleBottom();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeydown);
-    return () => window.removeEventListener('keydown', handleKeydown);
-  }, [toggleLeft, toggleRight, toggleBottom]);
-
+    const show = (e: Event) => setXS((e as CustomEvent).detail || {});
+    window.addEventListener('open-xs', show);
+    return () => window.removeEventListener('open-xs', show);
+  }, []);
+  return xs ? (
+    <Xiangse layout={layout} initial={xs} close={() => setXS(null)} />
+  ) : (
+    <LegacyLayout layout={layout} />
+  );
+}
+function LegacyLayout({ layout }: { layout: DebuggerLayout }) {
   return (
-    <Box h="100vh" w="100vw" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }} data-tour="welcome">
+    <Box
+      h="100vh"
+      w="100vw"
+      style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+      data-tour="welcome"
+    >
       {/* 顶部工具栏 */}
-      <TopToolbar
-        isLeftCollapsed={isLeftCollapsed}
-        isRightCollapsed={isRightCollapsed}
-        isBottomCollapsed={isBottomCollapsed}
-        isAICollapsed={isAICollapsed}
-        onToggleLeft={toggleLeft}
-        onToggleRight={toggleRight}
-        onToggleBottom={toggleBottom}
-        onToggleAI={toggleAI}
-      />
+      <TopToolbar {...layout.toolbar} />
 
       {/* 主内容区 */}
       <Box style={{ flex: 1, overflow: 'hidden' }}>
-        <Allotment vertical defaultSizes={rows}>
+        <Allotment {...layout.rows}>
           {/* 上部分：三栏布局 */}
-          <Allotment.Pane minSize={200}>
-            <Allotment {...columns}>
+          <Allotment.Pane {...layout.workspace}>
+            <Allotment {...layout.columns}>
               {/* 左侧边栏：书源列表 */}
-              <Allotment.Pane
-                minSize={0}
-                preferredSize={leftSize}
-                visible={!isLeftCollapsed}
-              >
+              <Allotment.Pane {...layout.sidebar}>
                 <Box h="100%" data-tour="source-list">
                   <SourceSidebar />
                 </Box>
               </Allotment.Pane>
 
               {/* 中央编辑区：代码编辑器 */}
-              <Allotment.Pane minSize={235} preferredSize="24.8%">
+              <Allotment.Pane {...layout.editor}>
                 <Box h="100%" data-tour="editor">
                   <CodeEditor />
                 </Box>
               </Allotment.Pane>
 
               {/* 右侧调试面板：测试器 */}
-              <Allotment.Pane
-                minSize={0}
-                preferredSize={rightSize}
-                visible={!isRightCollapsed}
-              >
+              <Allotment.Pane {...layout.tester}>
                 <Box h="100%" data-tour="debug-panel">
                   <DebugPanel />
                 </Box>
               </Allotment.Pane>
 
               {/* AI 对话面板 */}
-              <Allotment.Pane
-                minSize={0}
-                preferredSize={aiSize}
-                visible={!isAICollapsed}
-              >
+              <Allotment.Pane {...layout.assistant}>
                 <Box h="100%" data-tour="ai-panel">
                   <AIChatPanel />
                 </Box>
@@ -169,11 +74,7 @@ function LegacyLayout() {
           </Allotment.Pane>
 
           {/* 底部控制台：调试日志 */}
-          <Allotment.Pane
-            minSize={0}
-            preferredSize={bottomSize}
-            visible={!isBottomCollapsed}
-          >
+          <Allotment.Pane {...layout.console}>
             <DebugConsole />
           </Allotment.Pane>
         </Allotment>

@@ -33,7 +33,7 @@ import {
   IconArrowUp,
   IconX,
 } from '@tabler/icons-react';
-import { useBookSourceStore } from '../stores/bookSourceStore';
+import { sourceId, useBookSourceStore } from '../stores/bookSourceStore';
 import { AISettingsPanel } from './AISettingsPanel';
 
 // 声明全局 aiApi
@@ -229,7 +229,7 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const { colorScheme } = useMantineColorScheme();
 
-  const { sources, importSources, selectSource } = useBookSourceStore();
+  const { importSources } = useBookSourceStore();
 
   const extractAndCreateBookSource = (content: string): { created: boolean; name?: string; error?: string } => {
     try {
@@ -249,15 +249,9 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
         return { created: false, error: '缺少必要字段' };
       }
 
-      const existingByUrl = sources.find(s => s.bookSourceUrl === sourceData.bookSourceUrl);
-      if (existingByUrl) {
-        return { created: false, error: `书源 URL 已存在` };
-      }
-
       const count = importSources(JSON.stringify(sourceData));
       
       if (count > 0) {
-        selectSource(sourceData.bookSourceUrl);
         return { created: true, name: sourceData.bookSourceName };
       }
       
@@ -367,7 +361,7 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
       let finalUserInput = userInput;
       
       if (!xiangse && state.aiAnalysisEnabled && state.testResult?.rawResponse) {
-        const activeSource = state.sources.find(s => s.bookSourceUrl === state.activeSourceId);
+        const activeSource = state.sources.find(s => sourceId(s) === state.activeSourceId);
         // 根据源格式提取规则信息
         const sourceInfo = activeSource ? JSON.stringify({
           bookSourceUrl: activeSource.bookSourceUrl,
@@ -483,10 +477,10 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: theme.radius.md,
-              backgroundColor: 'var(--mantine-color-teal-light)',
+              backgroundColor: 'var(--mantine-color-brand-light)',
             })}
           >
-            <IconSparkles size={16} color="var(--mantine-color-teal-6)" />
+            <IconSparkles size={16} color="var(--mantine-color-text)" />
           </Box>
           <Text size="sm" fw={600}>AI 助手</Text>
           {!hasApiKey && (
@@ -580,12 +574,12 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
                   justifyContent: 'center',
                   borderRadius: '50%',
                   backgroundColor: message.role === 'assistant'
-                    ? 'var(--mantine-color-teal-light)'
+                    ? 'var(--mantine-color-brand-light)'
                     : colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2],
                 })}
               >
                 {message.role === 'assistant' ? (
-                  <IconRobot size={16} color="var(--mantine-color-teal-6)" />
+                  <IconRobot size={16} color="var(--mantine-color-text)" />
                 ) : (
                   <IconUser size={16} />
                 )}
@@ -597,9 +591,9 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
                 maw="85%"
                 style={(theme) => ({
                   backgroundColor: message.role === 'assistant'
-                    ? colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[1]
-                    : theme.colors.teal[6],
-                  color: message.role === 'user' ? theme.white : undefined,
+                    ? 'transparent'
+                    : 'var(--mantine-color-brand-light)',
+                  color: 'var(--mantine-color-text)',
                 })}
               >
                 <Text size="sm" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
@@ -625,10 +619,10 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderRadius: '50%',
-                  backgroundColor: 'var(--mantine-color-teal-light)',
+                  backgroundColor: 'var(--mantine-color-brand-light)',
                 }}
               >
-                <IconRobot size={16} color="var(--mantine-color-teal-6)" />
+                <IconRobot size={16} color="var(--mantine-color-text)" />
               </Box>
               <Paper p="sm" radius="lg" bg={colorScheme === 'dark' ? 'dark.5' : 'gray.1'}>
                 <Group gap="xs">
@@ -670,7 +664,7 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
                   <ActionIcon
                     title="分析目标网站"
                     variant={analyzeUrl ? 'light' : 'subtle'}
-                    color={analyzeUrl ? 'teal' : undefined}
+                    color={analyzeUrl ? 'brand' : undefined}
                     onClick={() => setShowUrlPopover(!showUrlPopover)}
                   >
                     <IconWorld size={16} />
@@ -701,7 +695,7 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
                 <Badge
                   size="sm"
                   variant="light"
-                  color="teal"
+                  color="brand"
                   rightSection={
                     <ActionIcon size="xs" variant="transparent" onClick={() => setAnalyzeUrl('')}>
                       ×
@@ -765,11 +759,11 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
                 size="lg"
                 radius="xl"
                 variant={input.trim() && !isLoading ? 'filled' : 'light'}
-                color="teal"
+                color="brand"
                 onClick={handleSend}
                 disabled={!input.trim() || isLoading}
               >
-                {isLoading ? <Loader size="xs" color="white" /> : <IconArrowUp size={18} />}
+                {isLoading ? <Loader size="xs" color="currentColor" /> : <IconArrowUp size={18} />}
               </ActionIcon>
             </Group>
           </Group>

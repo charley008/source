@@ -25,7 +25,7 @@ function chooseLegacy(source:any){
  return selected===SourceFormat.Yiciyuan
 }
 import fs from 'fs';
-import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
 // import MenuBuilder from './menu'; // 已禁用默认菜单
@@ -415,17 +415,59 @@ ipcMain.handle('debug:removeLoginHeader', async (_event, sourceKey: string) => {
 /**
  * 保存书源到文件
  */
+// Restore only local JSON book sources, never arbitrary file contents.
+ipcMain.handle('file:restoreSources', async (_, file: string) => {
+  if (typeof file !== 'string' || !path.isAbsolute(file) ||
+      !/\.json$/i.test(file) || /^[\\/]{2}/.test(file)) return { invalid: true };
+  try {
+    const text = await fs.promises.readFile(file, 'utf8');
+    const data = JSON.parse(text.replace(/^\uFEFF/, ''));
+    const rows = Array.isArray(data) ? data : [data];
+    if (!rows.length || rows.some(row => typeof row?.bookSourceUrl !== 'string' ||
+        !row.bookSourceUrl || isPackage(row))) return { invalid: true };
+    return { rows };
+  } catch (error: any) {
+    return error.code === 'ENOENT' ? { missing: true } : { invalid: true };
+  }
+});
+
+// Apply the app's actual palette to the native frame, independent of Windows settings.
+ipcMain.on('window:theme', (event, scheme: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (scheme !== 'light' && scheme !== 'dark') return;
+  nativeTheme.themeSource = scheme;
+  mainWindow.setBackgroundColor(scheme === 'dark' ? '#202020' : '#ffffff');
+});
+
 ipcMain.handle('file:confirmDraft', async () => (await dialog.showMessageBox(mainWindow!, {
   type: 'question', message: '是否保存当前书源的更改？',
   buttons: ['保存', '不保存', '取消'], defaultId: 0, cancelId: 2,
 })).response);
 
-ipcMain.handle('file:saveSource', async (_event, filePath: string, content: string, expected?: string) => {
+ipcMain.handle('file:saveSource', async (_event, filePath: string, content: string, expected?: { index: number; source: string } | { alias: string | null; source: string }) => {
   try {
-    if (expected !== undefined) {
+    if (expected && 'alias' in expected) {
+      if (!/\.(json|xbs)$/i.test(filePath)) throw Error('请另存为 JSON 或 XBS');
+      const disk = /\.xbs$/i.test(filePath) ? decode(fs.readFileSync(filePath)) : fs.readFileSync(filePath,'utf8');
+      const data = JSON.parse(disk.replace(/^\uFEFF/, ''));
+      const old = expected.alias;
+      if (JSON.stringify(old === null ? data : data[old]) !== expected.source)
+        throw Error('原书源已在外部修改或移动，请重新打开或另存为');
+      const [name, value] = Object.entries(JSON.parse(content))[0];
+      if (old !== null && old !== name && Object.hasOwn(data, name))
+        throw Error('文件内已有同名书源，请更换别名');
+      const next = old === null ? value : Object.fromEntries(
+        Object.entries(data).map(([k,v]) => k === old ? [name,value] : [k,v]));
+      content = (disk.startsWith('\uFEFF') ? '\uFEFF' : '') + JSON.stringify(next,null,2);
+    } else if (expected !== undefined) {
+      if (!/\.json$/i.test(filePath)) throw Error('请另存为 JSON 文件');
       const disk = fs.readFileSync(filePath, 'utf8');
-      if (disk.replace(/^\uFEFF/, '') !== expected)
-        throw Error('文件已在外部修改，请重新打开或另存为');
+      const data = JSON.parse(disk.replace(/^\uFEFF/, ''));
+      const rows = Array.isArray(data) ? data : [data];
+      if (JSON.stringify(rows[expected.index]) !== expected.source)
+        throw Error('原书源已在外部修改或移动，请重新打开或另存为');
+      rows[expected.index] = JSON.parse(content)[0];
+      content = JSON.stringify(Array.isArray(data) ? rows : rows[0], null, 2);
       if (disk.startsWith('\uFEFF')) content = '\uFEFF' + content;
     }
     fs.writeFileSync(filePath, /\.xbs$/i.test(filePath)?encode(content):content);

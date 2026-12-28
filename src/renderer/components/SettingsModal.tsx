@@ -199,9 +199,7 @@ export function SettingsModal({ opened, onClose }: SettingsModalProps) {
           p="md"
           style={(theme) => ({
             borderRadius: theme.radius.md,
-            background: colorScheme === 'dark' 
-              ? 'linear-gradient(135deg, rgba(34, 139, 230, 0.1) 0%, rgba(32, 201, 151, 0.1) 100%)'
-              : 'linear-gradient(135deg, rgba(34, 139, 230, 0.08) 0%, rgba(32, 201, 151, 0.08) 100%)',
+            background: 'var(--sidebar-surface)',
             border: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[2]}`,
           })}
         >
@@ -257,21 +255,21 @@ export function SettingsModal({ opened, onClose }: SettingsModalProps) {
               p="sm"
               style={(theme) => ({
                 borderRadius: theme.radius.sm,
-                backgroundColor: colorScheme === 'dark' ? 'rgba(32, 201, 151, 0.1)' : 'rgba(32, 201, 151, 0.1)',
-                border: `1px solid ${theme.colors.teal[5]}`,
+                backgroundColor: 'var(--row-tint)',
+                border: `1px solid ${theme.colors.brand[5]}`,
               })}
             >
               <Stack gap="xs">
                 <Group gap="xs">
-                  <IconDownload size={18} color="var(--mantine-color-teal-6)" />
-                  <Text size="sm" fw={500} c="teal">发现新版本 v{updateStatus.version}</Text>
+                  <IconDownload size={18} color="var(--mantine-color-text)" />
+                  <Text size="sm" fw={500} c="brand">发现新版本 v{updateStatus.version}</Text>
                 </Group>
                 <Text size="xs" c="dimmed">可以选择自动更新或手动下载安装</Text>
                 <Group gap="xs" mt="xs">
                   <Button
                     size="xs"
                     variant="filled"
-                    color="teal"
+                    color="brand"
                     leftSection={updateStatus.downloading ? <Loader size={14} color="white" /> : <IconDownload size={14} />}
                     onClick={handleAutoUpdate}
                     disabled={updateStatus.downloading}
@@ -345,20 +343,20 @@ export function SettingsModal({ opened, onClose }: SettingsModalProps) {
               p="sm"
               style={(theme) => ({
                 borderRadius: theme.radius.sm,
-                backgroundColor: colorScheme === 'dark' ? 'rgba(32, 201, 151, 0.1)' : 'rgba(32, 201, 151, 0.1)',
-                border: `1px solid ${theme.colors.teal[5]}`,
+                backgroundColor: 'var(--row-tint)',
+                border: `1px solid ${theme.colors.brand[5]}`,
               })}
             >
               <Stack gap="xs">
                 <Group gap="xs">
-                  <IconCheck size={18} color="var(--mantine-color-teal-6)" />
-                  <Text size="sm" fw={500} c="teal">更新已下载完成</Text>
+                  <IconCheck size={18} color="var(--mantine-color-text)" />
+                  <Text size="sm" fw={500} c="brand">更新已下载完成</Text>
                 </Group>
                 <Text size="xs" c="dimmed">重启应用后将自动安装更新</Text>
                 <Button
                   size="xs"
                   variant="filled"
-                  color="teal"
+                  color="brand"
                   onClick={handleQuitAndInstall}
                   mt="xs"
                 >

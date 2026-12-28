@@ -10,7 +10,7 @@
   height: 100vh;
   font-size: 13px;
   --line: var(--mantine-color-default-border);
-  --tint: var(--mantine-color-teal-light);
+  --tint: var(--mantine-color-brand-light);
 }
 .xs .xsbar,
 .xs .summary {
@@ -85,7 +85,7 @@
 }
 .xs .link,
 .xs strong {
-  color: var(--mantine-color-teal-7);
+  color: var(--mantine-color-text);
   padding: 3px;
   font-weight: 600;
 }
@@ -138,8 +138,8 @@
 }
 .xs-source[aria-current='true'],
 .xs .xs-source[aria-current='true'] {
-  color: var(--mantine-color-teal-6);
-  background: var(--mantine-color-teal-light);
+  color: var(--mantine-color-text);
+  background: var(--mantine-color-brand-light);
 }
 .xs-source > button:first-child {
   display: flex;
@@ -169,10 +169,20 @@
   background: var(--mantine-color-red-6);
 }
 .xs-source > button:first-child > .xs-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex-shrink: 1;
+}
+.xs-source .xs-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--mantine-color-dimmed);
+  font-size: 11px;
+  line-height: 15px;
 }
 .xs-source > button:last-child {
   opacity: 0.55;
@@ -217,8 +227,8 @@
   border-bottom: 2px solid transparent;
 }
 .xs-tabs [aria-pressed='true'] {
-  color: var(--mantine-color-teal-7);
-  border-color: var(--mantine-color-teal-6);
+  color: var(--mantine-color-text);
+  border-color: var(--mantine-color-text);
   font-weight: 600;
 }
 .xs-fields {
@@ -267,7 +277,7 @@
   width: 100%;
   padding: 12px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--mantine-color-teal-6);
+  border-left: 3px solid var(--mantine-color-text);
   border-radius: 6px;
   text-align: left;
   margin: 5px 0;
@@ -338,7 +348,7 @@
 }
 .xs-help:hover svg,
 .xs-help:focus svg {
-  color: var(--mantine-color-teal-6);
+  color: var(--mantine-color-text);
 }
 .xs-editbar > .xs-format {
   display: flex;
@@ -425,7 +435,7 @@
   padding: 8px;
 }
 .xs-diff pre + pre {
-  background: var(--mantine-color-teal-light);
+  background: var(--mantine-color-brand-light);
 }
 @container (max-width:330px) {
   .xs-editbar {
@@ -452,5 +462,5 @@
 .xs .result .entry {flex:1;border:0;overflow-wrap:anywhere}
 .xs .result .link {flex:none}
 .xs .xs-cover {display:grid;place-items:center;width:48px;height:64px;object-fit:cover;border-radius:5px;background:var(--tint);font-size:11px}
-.xs .entry.xs-field {white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-left:3px solid #12b886;margin-bottom:6px}
-.xs .xs-field strong {color:var(--mantine-color-teal-6);margin-right:6px}
+.xs .entry.xs-field {white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-left:3px solid var(--mantine-color-dimmed);margin-bottom:6px}
+.xs .xs-field strong {color:var(--mantine-color-text);margin-right:6px}

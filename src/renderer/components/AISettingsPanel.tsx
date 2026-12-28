@@ -137,7 +137,7 @@ export function AISettingsPanel({ onClose }: AISettingsPanelProps) {
       notifications.show({
         title: '保存成功',
         message: 'API Key 已保存',
-        color: 'teal',
+        color: 'brand',
       });
 
       // 重新加载
@@ -188,7 +188,7 @@ export function AISettingsPanel({ onClose }: AISettingsPanelProps) {
       setActiveProvider({ providerId, modelId });
       notifications.show({
         message: '已设置为默认供应商',
-        color: 'teal',
+        color: 'brand',
       });
     } catch (error: any) {
       notifications.show({
@@ -234,7 +234,7 @@ export function AISettingsPanel({ onClose }: AISettingsPanelProps) {
                   <Group gap="sm">
                     <Text fw={500}>{provider.displayName}</Text>
                     {isActive && (
-                      <Badge size="xs" color="teal" variant="light">默认</Badge>
+                      <Badge size="xs" color="brand" variant="light">默认</Badge>
                     )}
                     {hasKey && provider.userConfig.enabled && (
                       <Badge size="xs" color="green" variant="dot">已配置</Badge>
@@ -300,7 +300,7 @@ export function AISettingsPanel({ onClose }: AISettingsPanelProps) {
                         <>
                           <ActionIcon
                             variant="filled"
-                            color="teal"
+                            color="brand"
                             onClick={() => saveApiKey(provider.id)}
                             loading={savingProvider === provider.id}
                           >
@@ -371,7 +371,7 @@ export function AISettingsPanel({ onClose }: AISettingsPanelProps) {
                           <Progress
                             value={(stats.daily / stats.limit.daily) * 100}
                             size="sm"
-                            color={stats.daily / stats.limit.daily > 0.8 ? 'red' : 'teal'}
+                            color={stats.daily / stats.limit.daily > 0.8 ? 'red' : 'brand'}
                           />
                         </Box>
                       )}
@@ -384,7 +384,7 @@ export function AISettingsPanel({ onClose }: AISettingsPanelProps) {
                           <Progress
                             value={(stats.monthly / stats.limit.monthly) * 100}
                             size="sm"
-                            color={stats.monthly / stats.limit.monthly > 0.8 ? 'red' : 'teal'}
+                            color={stats.monthly / stats.limit.monthly > 0.8 ? 'red' : 'brand'}
                           />
                         </Box>
                       )}
