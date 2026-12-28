@@ -20,7 +20,7 @@ import {
   IconPlus,
   IconDeviceFloppy,
   IconDotsVertical,
-  IconTrash,
+  IconX,
   IconCopy,
   IconDownload,
   IconCircleCheck,
@@ -59,7 +59,7 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
   };
   function drop(doc: Doc, k: string) {
     if (xs) return xs.remove(doc, k);
-    if (!confirm('从本机删除「' + k + '」？')) return;
+    if (!confirm('确定关闭「' + k + '」？关闭后会移除本机副本，原文件不受影响。')) return;
     const copy = { ...doc, ids: { ...doc.ids }, data: { ...doc.data } };
     copy.files = { ...doc.files };
     delete copy.files[doc.ids[k]];
@@ -225,12 +225,13 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
           if (verify)
             void runTestWithParams(
               'search',
-              useBookSourceStore.getState().testInput.trim() || '测试',
+              useBookSourceStore.getState().searchKeyword.trim(),
             );
         },
-        remove: () => {
-          if (confirm('确定删除「' + source.bookSourceName + '」？'))
-            deleteSource(id);
+        remove: async () => {
+          if (!confirm('确定关闭「' + (source.bookSourceName || '未命名书源') + '」？原文件不受影响。')) return;
+          if (activeSourceId === id && !(await canLeaveDraft())) return;
+          deleteSource(id);
         },
       };
     }),
@@ -352,11 +353,10 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
                 </Menu.Item>
                 <Menu.Divider />
                 <Menu.Item
-                  color="red"
-                  leftSection={<IconTrash size={14} />}
+                  leftSection={<IconX size={14} />}
                   onClick={r.remove}
                 >
-                  删除书源
+                  关闭
                 </Menu.Item>
               </Menu.Dropdown>
             </Menu>

@@ -29,13 +29,10 @@ import {
 import {
   IconPlayerPlay,
   IconPlayerStop,
-  IconPlus,
-  IconMinus,
   IconClock,
   IconCircleCheck,
   IconCircleX,
   IconChevronRight,
-  IconChevronDown,
   IconBook,
   IconList,
   IconPhoto,
@@ -44,7 +41,6 @@ import {
   IconRefresh,
   IconCopy,
   IconCompass,
-  IconBolt,
   IconInfoCircle,
   IconAlertCircle,
   IconChevronLeft,
@@ -81,10 +77,6 @@ export function DebugPanel() {
     testResult,
     runTest, runRange, runningRange, stopTest,
     runTestWithParams,
-    requestHeaders,
-    addRequestHeader,
-    removeRequestHeader,
-    updateRequestHeader,
     aiAnalysisEnabled,
     setAiAnalysisEnabled,
     chapterList,
@@ -258,7 +250,6 @@ export function DebugPanel() {
   };
 
   const { colorScheme } = useMantineColorScheme();
-  const [showConfig, setShowConfig] = useState(false);
   const [showRequestInfo, setShowRequestInfo] = useState(false);
   const [activeResultTab, setActiveResultTab] = useState<string | null>('visual');
   const hasDocument = testResult?.networkBody !== undefined;
@@ -684,59 +675,6 @@ export function DebugPanel() {
               {testResult?.success && <Text size="xs" c="dimmed">第 {testResult.page} 页 · 匹配 {testResult.matchedCount} · 解析 {testResult.rawParsedItems?.length || 0}</Text>}
             </Group>}
           </Stack>
-          {/* 高级配置 */}
-          <Box>
-            <Button
-              variant="subtle"
-              size="xs"
-              fullWidth
-              justify="space-between"
-              rightSection={showConfig ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
-              leftSection={<IconBolt size={16} />}
-              onClick={() => setShowConfig(!showConfig)}
-            >
-              请求配置
-            </Button>
-
-            <Collapse in={showConfig}>
-              <Paper withBorder p="sm" mt="xs">
-                <Group justify="space-between" mb="xs">
-                  <Text size="xs" fw={500}>自定义 Headers</Text>
-                  <Button variant="light" size="xs" leftSection={<IconPlus size={14} />} onClick={addRequestHeader}>
-                    添加
-                  </Button>
-                </Group>
-                {requestHeaders.length === 0 ? (
-                  <Text size="xs" c="dimmed" ta="center" py="md">暂无自定义请求头</Text>
-                ) : (
-                  <Stack gap="xs">
-                    {requestHeaders.map((header, index) => (
-                      <Group key={index} gap="xs">
-                        <TextInput
-                          placeholder="Header 名称"
-                          value={header.key}
-                          onChange={(e) => updateRequestHeader(index, 'key', e.currentTarget.value)}
-                          size="xs"
-                          style={{ flex: 1 }}
-                        />
-                        <TextInput
-                          placeholder="Header 值"
-                          value={header.value}
-                          onChange={(e) => updateRequestHeader(index, 'value', e.currentTarget.value)}
-                          size="xs"
-                          style={{ flex: 1 }}
-                        />
-                        <ActionIcon variant="subtle" color="red" size="sm" onClick={() => removeRequestHeader(index)}>
-                          <IconMinus size={14} />
-                        </ActionIcon>
-                      </Group>
-                    ))}
-                  </Stack>
-                )}
-              </Paper>
-            </Collapse>
-          </Box>
-
           <Divider />
 
           {/* 响应结果 */}

@@ -13,7 +13,6 @@ import type {
   DebugLog,
   TestMode,
   TestResult,
-  RequestHeader,
   LogCategory,
   ThemeMode,
   YiciyuanSource,
@@ -125,6 +124,8 @@ declare global {
 }
 
 interface BookSourceState {
+  searchKeyword: string;
+  xsKeyword: string;
   // 书源列表（支持 Legado 和 异次元 两种格式）
   sources: AnySource[];
   // 当前选中的书源ID
@@ -153,8 +154,6 @@ interface BookSourceState {
   chapterList: Array<{ name: string; url: string }>;
   // 当前章节索引
   currentChapterIndex: number;
-  // 请求头配置
-  requestHeaders: RequestHeader[];
   // 编辑器视图模式
   editorViewMode: 'text' | 'visual' | 'table';
   // 主题模式
@@ -186,13 +185,6 @@ interface BookSourceState {
   setEditorViewMode: (mode: 'text' | 'visual' | 'table') => void;
   setThemeMode: (mode: ThemeMode) => void;
   setAiAnalysisEnabled: (enabled: boolean) => void;
-  addRequestHeader: () => void;
-  removeRequestHeader: (index: number) => void;
-  updateRequestHeader: (
-    index: number,
-    field: 'key' | 'value',
-    value: string
-  ) => void;
   // 获取当前源的格式
   getCurrentSourceFormat: () => SourceFormat;
   // 获取指定源的格式
@@ -289,20 +281,15 @@ export const useBookSourceStore = create<BookSourceState>()(
   debugLogs: [],
   logFilters: ['request', 'parse', 'field', 'error'],
   testMode: 'search',
-  testInput: '',
+  testInput: '仙侠',
+  searchKeyword: '仙侠',
+  xsKeyword: '仙侠',
   testHistory: [],
   xsHistory: {},
   isLoading: false,
   testResult: null,
   chapterList: [],
   currentChapterIndex: -1,
-  requestHeaders: [
-    {
-      key: 'User-Agent',
-      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      enabled: true,
-    },
-  ],
   editorViewMode: 'text',
   themeMode: 'light',
   aiAnalysisEnabled: true,
@@ -315,7 +302,7 @@ export const useBookSourceStore = create<BookSourceState>()(
       isModified: false,
       // 切换书源时重置测试器状态
       testMode: 'search',
-      testInput: '',
+      testInput: get().searchKeyword,
       testResult: null,
       debugLogs: [],
       chapterList: [],
@@ -330,6 +317,7 @@ export const useBookSourceStore = create<BookSourceState>()(
     set((state) => ({
       sources: [...state.sources, newSource],
       activeSourceId: sourceId(newSource),
+      testMode: 'search', testInput: state.searchKeyword,
       sourceCode: JSON.stringify(newSource, null, 2),
       isModified: false,
     }));
@@ -457,6 +445,7 @@ export const useBookSourceStore = create<BookSourceState>()(
       set({
         sources,
         activeSourceId: sourceId(firstSource),
+        testMode: 'search', testInput: get().searchKeyword,
         sourceCode: JSON.stringify(firstSource, null, 2),
         isModified: false,
       });
@@ -757,11 +746,20 @@ export const useBookSourceStore = create<BookSourceState>()(
   },
 
   setTestMode: (mode: TestMode) => {
-    if (mode !== get().testMode) { runId++; set({ testMode: mode, testResult: null, isLoading: false, runningRange:false }); }
+    if (mode === get().testMode) return;
+    runId++;
+    const {testMode, testInput, searchKeyword} = get();
+    set({
+      testMode: mode,
+      testInput: mode === 'search' ? searchKeyword : testMode === 'search' ? '' : testInput,
+      testResult: null, isLoading: false, runningRange: false,
+    });
   },
 
   setTestInput: (input: string) => {
-    if (input !== get().testInput) { runId++; set({ testInput: input, testResult: null, isLoading: false, runningRange:false }); }
+    if (input !== get().testInput) { runId++; set({ testInput: input,
+      ...(get().testMode === 'search' && input.trim() ? {searchKeyword:input} : {}),
+      testResult: null, isLoading: false, runningRange:false }); }
   },
 
   setLogFilters: (filters: LogCategory[]) => {
@@ -794,33 +792,6 @@ export const useBookSourceStore = create<BookSourceState>()(
     set({ aiAnalysisEnabled: enabled });
   },
 
-  addRequestHeader: () => {
-    set((state) => ({
-      requestHeaders: [
-        ...state.requestHeaders,
-        { key: '', value: '', enabled: true },
-      ],
-    }));
-  },
-
-  removeRequestHeader: (index: number) => {
-    set((state) => ({
-      requestHeaders: state.requestHeaders.filter((_, i) => i !== index),
-    }));
-  },
-
-  updateRequestHeader: (
-    index: number,
-    field: 'key' | 'value',
-    value: string
-  ) => {
-    set((state) => ({
-      requestHeaders: state.requestHeaders.map((h, i) =>
-        i === index ? { ...h, [field]: value } : h
-      ),
-    }));
-  },
-
   // 获取当前源的格式
   getCurrentSourceFormat: () => {
     const state = get();
@@ -846,7 +817,6 @@ export const useBookSourceStore = create<BookSourceState>()(
         paths: openPaths(),
         testHistory: state.testHistory,
         xsHistory: state.xsHistory,
-        requestHeaders: state.requestHeaders,
         editorViewMode: state.editorViewMode,
         themeMode: state.themeMode,
         aiAnalysisEnabled: state.aiAnalysisEnabled,
@@ -878,6 +848,7 @@ useBookSourceStore.subscribe((state,old)=>{
 declare global {
   interface Window {
     debugApi?: {
+      onTraffic?: (cb: (data: import('../../shared/traffic').Update) => void) => () => void;
       search: (source: AnySource, keyword: string, page?: number, limit?: number) => Promise<unknown>;
       explore: (source: AnySource, exploreUrl: string, page?: number, limit?: number) => Promise<unknown>;
       parseExploreCategories: (source: AnySource) => Promise<{

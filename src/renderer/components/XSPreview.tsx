@@ -11,9 +11,6 @@ import { createPortal } from 'react-dom';
 import { Tabs, SegmentedControl } from '@mantine/core';
 import {
   IconPlayerPlay,
-  IconBolt,
-  IconChevronDown,
-  IconChevronRight,
 } from '@tabler/icons-react';
 import { Button, Group, Text } from '@mantine/core';
 import {
@@ -72,7 +69,7 @@ type State = {
 };
 const fresh = (action: Action): State => ({
   action,
-  keyword: '',
+  keyword: action === 'searchBook' ? useBookSourceStore.getState().xsKeyword : '',
   context: '{}',
   category: 0,
   filters: {},
@@ -152,7 +149,12 @@ export function XSPreview({
   const [busy, loading] = useState(false);
   const [interval, delay] = useState(500);
   const [unique, toggle] = useState(false);
-  const [tab, show] = useState('分页');
+  const [tab, setTab] = useState('分页');
+  function show(value: string) {
+    setTab(value);
+    if (['响应','字段','请求'].includes(value))
+      window.dispatchEvent(new Event('show-rule-logs'));
+  }
   const [trace, inspect] = useState<Trace>();
   const [showConfig, configure] = useState(false);
   const [ctx, expand] = useState(false);
@@ -211,6 +213,7 @@ export function XSPreview({
     };
   }, [code]);
   function change(patch: Partial<State>) {
+    if (patch.keyword?.trim()) useBookSourceStore.setState({ xsKeyword: patch.keyword });
     replayRange.current = undefined;
     stop();
     set({ ...s, pages: [], page: 0, from: 1, to: 1, ...patch });
@@ -349,7 +352,7 @@ export function XSPreview({
   useEffect(() => {
     if (!verify) return;
     const state = source?.searchBook
-      ? { ...fresh('searchBook'), keyword: s.keyword.trim() || '测试' }
+      ? { ...fresh('searchBook'), keyword: s.keyword.trim() || useBookSourceStore.getState().xsKeyword }
       : { ...s, from: 1, to: 1, pages: [], page: 0 };
     stack([]);
     set(state);
@@ -548,23 +551,6 @@ export function XSPreview({
               测试
             </Button>
           </Group>
-          <Button
-            variant="subtle"
-            size="xs"
-            fullWidth
-            justify="space-between"
-            rightSection={
-              showConfig ? (
-                <IconChevronDown size={16} />
-              ) : (
-                <IconChevronRight size={16} />
-              )
-            }
-            leftSection={<IconBolt size={16} />}
-            onClick={() => configure(!showConfig)}
-          >
-            请求配置
-          </Button>
           {showConfig && (
             <>
               <Group gap={5}>
@@ -609,6 +595,9 @@ export function XSPreview({
             </>
           )}
           <Group mt={7} gap={4}>
+            <Button size="compact-xs" variant="subtle" onClick={() => configure(!showConfig)}>
+              分页与上下文 {showConfig ? "−" : "+"}
+            </Button>
             <Button
               size="compact-xs"
               variant="light"

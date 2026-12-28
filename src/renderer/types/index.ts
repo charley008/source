@@ -186,13 +186,6 @@ export interface SourceTreeNode {
   source?: BookSource;
 }
 
-// 请求头
-export interface RequestHeader {
-  key: string;
-  value: string;
-  enabled: boolean;
-}
-
 // 布局状态
 export interface LayoutState {
   leftWidth: number;
