@@ -1,3 +1,4 @@
+import { testSummary } from '../../shared/xiangseAI';
 import { unpack } from '../../shared/filterGroups';
 import { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -86,6 +87,7 @@ function mask(k: string, v: any) {
   return sensitive.test(k) ? '***' : typeof v === 'string' ? redact(v) : v;
 }
 export function XSPreview({
+  summary,
   target,
   verify,
   source,
@@ -96,6 +98,7 @@ export function XSPreview({
   locate,
   consoleNode,
 }: {
+  summary: { current: (() => string) | null };
   target?: string[];
   verify: number;
   consoleNode: HTMLDivElement | null;
@@ -139,6 +142,14 @@ export function XSPreview({
       ? s.filters[g.key]
       : g.items[0]?.value;
   const current = pages[s.page];
+  useEffect(() => {
+    summary.current = () => testSummary(
+      [action, ...path],
+      path.reduce((r, k) => r?.[k], source?.[action]),
+      current,
+    );
+    return () => { summary.current = null; };
+  });
   const [view, setView] = useState('可视化');
   const total = pages.reduce((n, p) => n + p.rows.length, 0);
   const count = pages.reduce(
@@ -206,7 +217,7 @@ export function XSPreview({
       if (!object(query)) throw Error('上下文必须为 JSON 对象');
       for (let n = first; n <= last; n++) {
         if (generation.current !== token) return;
-        log((replay ? '离线回放' : '联网测试') + ' · 第 ' + n + ' 页');
+        log((replay ? '离线回放' : '测试') + ' · 第 ' + n + ' 页');
         const task: Task = {
           id,
           source,
@@ -290,7 +301,7 @@ export function XSPreview({
     if (s.action !== a || category !== s.category)
       change({ ...fresh(a), category });
     show('响应');
-    log('请在规则测试器确认参数，点击联网测试');
+    log('请在规则测试器确认参数，点击测试');
     requestAnimationFrame(() =>
       document
         .querySelector<HTMLElement>(
@@ -456,7 +467,7 @@ export function XSPreview({
               disabled={!source}
               onClick={() => run()}
             >
-              联网测试
+              测试
             </Button>
           </Group>
           <Button

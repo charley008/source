@@ -3,14 +3,7 @@ import { XSEditorBar, XSFields } from './XSFields';
 import { flushSync } from 'react-dom';
 import { useDebuggerLayout, rows } from './useDebuggerLayout';
 import { useEffect, useRef, useState } from 'react';
-import {
-  Button,
-  Group,
-  Modal,
-  SegmentedControl,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { Button, Group, Modal, Text, TextInput } from '@mantine/core';
 import { Allotment } from 'allotment';
 import { findNodeAtLocation, parseTree } from 'jsonc-parser';
 import {
@@ -27,45 +20,11 @@ import {
 import { XSPreview } from './XSPreview';
 import { useBookSourceStore } from '../stores/bookSourceStore';
 import { AIChatPanel } from './AIChatPanel';
-import { IconSparkles } from '@tabler/icons-react';
+import { TopToolbar } from './TopToolbar';
 import { SourceSidebar } from './SourceSidebar';
 import { load, storage, download } from './sourceFiles';
 import './xiangse.css';
-const template = {
-  sourceUrl: 'https://example.test',
-  sourceType: 'text',
-  enable: 1,
-  weight: '9999',
-  ...Object.fromEntries(
-    Object.entries({
-      searchBook: {
-        requestInfo: '/search?q=%@keyWord&page=%@pageIndex',
-        list: '//li',
-        bookName: '//a/text()',
-        detailUrl: '//a/@href',
-      },
-      bookDetail: { bookName: '//h1', desc: '//p' },
-      chapterList: {
-        list: "//div[@id='list']/dl/dd",
-        title: '//a/text()',
-        url: '//a/@href',
-      },
-      chapterContent: {
-        content: "//div[@id='content']",
-        nextPageUrl: "//a[text()='下一页']/@href",
-      },
-    }).map(([actionID, fields]) => [
-      actionID,
-      {
-        actionID,
-        parserID: 'DOM',
-        responseFormatType: 'html',
-        validConfig: '',
-        ...fields,
-      },
-    ]),
-  ),
-};
+import { template } from '../../shared/xiangseAI';
 export function Xiangse({
   initial,
   close,
@@ -75,7 +34,10 @@ export function Xiangse({
 }) {
   const [consoleNode, mountConsole] = useState<HTMLDivElement | null>(null);
   const [ai, toggleAI] = useState(() => window.innerWidth >= 1320);
-  const columns = useDebuggerLayout(ai);
+  const [left, showLeft] = useState(true);
+  const [right, showRight] = useState(true);
+  const [bottom, showBottom] = useState(true);
+  const columns = useDebuggerLayout(ai, left, right);
   const [library, setLibrary] = useState(() => {
     const state = load();
     if (
@@ -92,7 +54,6 @@ export function Xiangse({
   const [draft, setDraft] = useState<string>();
   const code = draft ?? (doc ? pretty({ [alias]: doc.data[alias] }) : '');
   const [message, msg] = useState('');
-  const [scope, setScope] = useState('当前源');
   const [pending, setPending] = useState<Dict>();
   const [rename, setRename] = useState('');
   const [filterVersion, resetFilter] = useState(0);
@@ -108,6 +69,7 @@ export function Xiangse({
     msg('');
   }
   const editor = useRef<HTMLTextAreaElement>(null);
+  const summary = useRef<(() => string) | null>(null);
   const sequence = useRef(0);
   let updated: Doc | undefined, problem: any;
   try {
@@ -196,7 +158,7 @@ export function Xiangse({
     if (loaded.current) return;
     loaded.current = true;
     if (isPackage(initial)) insert(initial);
-    else if (initial.create || !docs.length) create();
+    else if (initial.create === true) create();
   }, []);
   function locate(path: string[], pos?: number) {
     if (mode !== 'text') flushSync(() => switchTo('text'));
@@ -259,7 +221,7 @@ export function Xiangse({
     )
       msg('已保存到本机 · ' + name);
   }
-  async function output(ext: string) {
+  async function output(ext: string, scope: string) {
     if (!updated) return;
     try {
       msg(
@@ -282,6 +244,26 @@ export function Xiangse({
   const [verify, requestVerification] = useState(
     initial.sidebarVerify === true ? 1 : 0,
   );
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        !event.ctrlKey ||
+        event.altKey ||
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"]')
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key !== 's' && key !== 'o') return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (key === 'o') void open();
+      else if (updated && event.shiftKey) void output('json', '当前源');
+      else if (updated) save();
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  });
   function remove(doc: Doc, alias: string) {
     if (!doc || !confirm('从本机删除「' + alias + '」？')) return;
     if (doc.ids[alias] === selected && !safe()) return;
@@ -301,76 +283,21 @@ export function Xiangse({
   }
   return (
     <div className="xs">
-      <div className="xsbar xs-toolbar">
-        <Group gap={7}>
-          <Button variant="subtle" onClick={() => safe() && close()}>
-            ‹ 阅读 / 异次元
-          </Button>
-
-          <Button variant="light" onClick={() => safe() && create()}>
-            新建
-          </Button>
-          <Button variant="light" onClick={open}>
-            导入 JSON / XBS
-          </Button>
-          <Button onClick={save} disabled={!updated}>
-            保存{draft !== undefined ? ' *' : ''}
-          </Button>
-        </Group>
-        <Group className="xs-title" gap="xs" wrap="nowrap">
-          <Text size="sm" fw={600}>
-            书源调试器
-          </Text>
-          <Text size="sm" c="dimmed">
-            -
-          </Text>
-          <Text size="sm" c="teal" fw={500}>
-            [香色闺阁]
-          </Text>
-          {doc && (
-            <Text
-              size="sm"
-              c="dimmed"
-              truncate="end"
-              title={name}
-              style={{ minWidth: 0 }}
-            >
-              {name}
-            </Text>
-          )}
-          {draft !== undefined && (
-            <Text size="sm" c="teal" title="未保存">
-              ●
-            </Text>
-          )}
-        </Group>
-        <Group gap={7} justify="flex-end">
-          <SegmentedControl
-            size="xs"
-            value={scope}
-            onChange={setScope}
-            data={['当前源', '整包']}
-          />
-          {['json', 'xbs'].map((ext) => (
-            <Button
-              key={ext}
-              variant="default"
-              disabled={!updated}
-              onClick={() => output(ext)}
-            >
-              导出 {ext.toUpperCase()}
-            </Button>
-          ))}
-          <Button
-            size="xs"
-            variant={ai ? 'light' : 'default'}
-            leftSection={<IconSparkles size={15} />}
-            onClick={() => toggleAI(!ai)}
-          >
-            AI 助手
-          </Button>
-        </Group>
-      </div>
+      <TopToolbar
+        xs={{
+          name: doc ? name : undefined,
+          modified: draft !== undefined,
+          leave: () => safe() && close(),
+        }}
+        isLeftCollapsed={!left}
+        isRightCollapsed={!right}
+        isBottomCollapsed={!bottom}
+        isAICollapsed={!ai}
+        onToggleLeft={() => showLeft(!left)}
+        onToggleRight={() => showRight(!right)}
+        onToggleBottom={() => showBottom(!bottom)}
+        onToggleAI={() => toggleAI(!ai)}
+      />
       {message && (
         <button className="notice" onClick={() => msg('')}>
           {message} ×
@@ -380,7 +307,12 @@ export function Xiangse({
         <Allotment vertical defaultSizes={rows}>
           <Allotment.Pane minSize={360}>
             <Allotment {...columns}>
-              <Allotment.Pane preferredSize={215} minSize={180} maxSize={260}>
+              <Allotment.Pane
+                visible={left}
+                preferredSize={215}
+                minSize={180}
+                maxSize={260}
+              >
                 <SourceSidebar
                   key={filterVersion}
                   xs={{
@@ -390,6 +322,9 @@ export function Xiangse({
                     data: updated?.data[name],
                     create: () => safe() && create(),
                     open,
+                    save,
+                    output,
+                    valid: !!updated,
                     remove,
                     msg,
                     leave: safe,
@@ -403,84 +338,89 @@ export function Xiangse({
                 />
               </Allotment.Pane>
               <Allotment.Pane minSize={235} preferredSize="24.8%">
-                <div
-                  className="xcol xs-edit"
-                  onKeyDown={(e) => {
-                    if (e.ctrlKey && e.key === 's') {
-                      e.preventDefault();
-                      if (!(e.target as HTMLElement).closest('[role=dialog]'))
-                        save();
-                    }
-                  }}
-                >
-                  <XSEditorBar
-                    mode={updated ? mode : 'text'}
-                    switchTo={switchTo}
-                    format={
-                      <XSFormat
-                        key={selected}
-                        code={code}
+                {!doc ? (
+                  <Group h="100%" justify="center" p="lg">
+                    <Text c="dimmed" size="sm" ta="center">
+                      请从左侧选择香色书源，或在左下角新建、打开 JSON / XBS 文件
+                    </Text>
+                  </Group>
+                ) : (
+                  <div className="xcol xs-edit">
+                    <XSEditorBar
+                      mode={updated ? mode : 'text'}
+                      switchTo={switchTo}
+                      format={
+                        <XSFormat
+                          key={selected}
+                          code={code}
+                          apply={(text) => {
+                            changeCode(text);
+                            switchTo('text');
+                          }}
+                          locate={locate}
+                        />
+                      }
+                      valid={!!updated}
+                    />
+                    {mode !== 'text' && updated ? (
+                      <XSFields
+                        test={(path) => setTestTarget({ id: selected, path })}
+                        key={selected + mode}
+                        name={name}
+                        source={updated.data[name]}
+                        visual={mode === 'visual'}
                         apply={(text) => {
                           changeCode(text);
-                          switchTo('text');
+                          try {
+                            edited(doc!, alias, text);
+                          } catch {
+                            switchTo('text');
+                          }
                         }}
                         locate={locate}
                       />
-                    }
-                    valid={!!updated}
-                  />
-                  {mode !== 'text' && updated ? (
-                    <XSFields
-                      test={(path) => setTestTarget({ id: selected, path })}
-                      key={selected + mode}
-                      name={name}
-                      source={updated.data[name]}
-                      visual={mode === 'visual'}
-                      apply={(text) => {
-                        changeCode(text);
-                        try {
-                          edited(doc!, alias, text);
-                        } catch {
-                          switchTo('text');
-                        }
-                      }}
-                      locate={locate}
-                    />
-                  ) : (
-                    <>
-                      <textarea
-                        ref={editor}
-                        className="xcode"
-                        aria-label="香色源码"
-                        spellCheck={false}
-                        wrap="soft"
-                        value={code}
-                        disabled={!doc}
-                        onChange={(e) => {
-                          switchTo('text');
-                          changeCode(e.target.value);
-                        }}
-                      />
-                      {problem ? (
-                        <button
-                          className="notice error"
-                          onClick={() => locate([], problem.pos)}
-                        >
-                          {problem.message}
-                        </button>
-                      ) : (
-                        <div className="muted">
-                          requestInfo 请求地址或 @js:　·　list
-                          列表节点　·　子字段相对每行解析　·　nextPageUrl 下一页
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                    ) : (
+                      <>
+                        <textarea
+                          ref={editor}
+                          className="xcode"
+                          aria-label="香色源码"
+                          spellCheck={false}
+                          wrap="soft"
+                          value={code}
+                          disabled={!doc}
+                          onChange={(e) => {
+                            switchTo('text');
+                            changeCode(e.target.value);
+                          }}
+                        />
+                        {problem ? (
+                          <button
+                            className="notice error"
+                            onClick={() => locate([], problem.pos)}
+                          >
+                            {problem.message}
+                          </button>
+                        ) : (
+                          <div className="muted">
+                            requestInfo 请求地址或 @js:　·　list
+                            列表节点　·　子字段相对每行解析　·　nextPageUrl
+                            下一页
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </Allotment.Pane>
-              <Allotment.Pane preferredSize="46.5%" minSize={305}>
+              <Allotment.Pane
+                visible={right}
+                preferredSize="46.5%"
+                minSize={305}
+              >
                 {doc && (
                   <XSPreview
+                    summary={summary}
                     target={
                       testTarget?.id === selected ? testTarget.path : undefined
                     }
@@ -502,11 +442,17 @@ export function Xiangse({
                 maxSize={460}
                 visible={ai}
               >
-                <AIChatPanel xiangse />
+                <AIChatPanel
+                  xiangse
+                  getSummary={() => summary.current?.() || ''}
+                  onCreate={(data) => {
+                    if (safe()) insert(data);
+                  }}
+                />
               </Allotment.Pane>
             </Allotment>
           </Allotment.Pane>
-          <Allotment.Pane minSize={94} preferredSize="31%">
+          <Allotment.Pane visible={bottom} minSize={94} preferredSize="31%">
             <div style={{ height: '100%' }} ref={mountConsole} />
           </Allotment.Pane>
         </Allotment>

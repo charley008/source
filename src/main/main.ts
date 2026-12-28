@@ -415,8 +415,19 @@ ipcMain.handle('debug:removeLoginHeader', async (_event, sourceKey: string) => {
 /**
  * 保存书源到文件
  */
-ipcMain.handle('file:saveSource', async (_event, filePath: string, content: string) => {
+ipcMain.handle('file:confirmDraft', async () => (await dialog.showMessageBox(mainWindow!, {
+  type: 'question', message: '是否保存当前书源的更改？',
+  buttons: ['保存', '不保存', '取消'], defaultId: 0, cancelId: 2,
+})).response);
+
+ipcMain.handle('file:saveSource', async (_event, filePath: string, content: string, expected?: string) => {
   try {
+    if (expected !== undefined) {
+      const disk = fs.readFileSync(filePath, 'utf8');
+      if (disk.replace(/^\uFEFF/, '') !== expected)
+        throw Error('文件已在外部修改，请重新打开或另存为');
+      if (disk.startsWith('\uFEFF')) content = '\uFEFF' + content;
+    }
     fs.writeFileSync(filePath, /\.xbs$/i.test(filePath)?encode(content):content);
     return { success: true };
   } catch (error: any) {
@@ -433,7 +444,7 @@ ipcMain.handle('file:saveSource', async (_event, filePath: string, content: stri
 ipcMain.handle('file:selectSavePath', async (_event, defaultPath?: string) => {
   try {
     const result = await dialog.showSaveDialog(mainWindow!, {
-      title: '保存书源',
+      title: '另存为',
       defaultPath: defaultPath || 'booksource.json',
       filters: defaultPath?.endsWith('.xbs')?[{name:'香色 XBS',extensions:['xbs']}]:[
         { name: 'JSON 文件', extensions: ['json'] },

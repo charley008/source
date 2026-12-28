@@ -1,3 +1,5 @@
+import { generatedSource, pageQuestion, xiangsePrompt } from '../../shared/xiangseAI';
+import type { Dict } from '../../shared/xiangse';
 import { useState, useRef, useEffect } from 'react';
 import {
   Box,
@@ -157,6 +159,7 @@ interface Message {
   content: string;
   timestamp: Date;
   provider?: string;
+  generated?: Dict;
 }
 
 function smartTrimResponse(rawResponse: string, testMode: string): string {
@@ -202,12 +205,16 @@ function smartTrimJson(data: any, maxLength: number): string {
   return JSON.stringify(data, null, 2).slice(0, maxLength);
 }
 
-export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
+export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
+  xiangse?: boolean;
+  getSummary?: () => string;
+  onCreate?: (data: Dict) => void;
+} = {}) {
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',
       role: 'assistant',
-      content: xiangse?'我可以帮你排查香色规则、XPath 和分页问题。请粘贴需要分析的脱敏片段。只在你发送时提交对话，不自动附带书源、响应或日志。':'你好！我是书源助手，可以帮你：\n\n• 分析网页结构，生成书源规则\n• 解答书源编写问题\n• 调试和优化现有规则\n\n请输入网址或描述你的需求。',
+      content: xiangse?'我是香色闺阁书源助手。点击地球图标可分析网页并生成香色 JSON，也可以插入当前规则和测试摘要，检查后再发送。':'你好！我是书源助手，可以帮你：\n\n• 分析网页结构，生成书源规则\n• 解答书源编写问题\n• 调试和优化现有规则\n\n请输入网址或描述你的需求。',
       timestamp: new Date(),
     },
   ]);
@@ -326,6 +333,9 @@ export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
       let pageContent: any = null;
 
       if (analyzeUrl) {
+        if (!URL.canParse(analyzeUrl) || !/^https?:\/\//i.test(analyzeUrl)) {
+          throw new Error('请输入完整的 HTTP 或 HTTPS 地址');
+        }
         const extractingMsg: Message = {
           id: (Date.now() + 0.5).toString(),
           role: 'assistant',
@@ -379,7 +389,13 @@ export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
         finalUserInput = `${userInput}\n\n---\n【附加数据：规则测试结果】\n测试模式：${state.testMode}\n当前书源规则：\n${sourceInfo}\n\n${trimmedResponse}\n---`;
       }
 
-      const result = xiangse ? await window.aiApi.chat([{role:"system",content:"你是香色闺阁原生文字书源调试助手。按动作、请求、字段路径和命中数定位问题，区分推断和实测。"},...chatHistory.slice(1),{role:"user",content:userInput}]) : await window.aiApi.chatWithKnowledge(finalUserInput, pageContent || undefined, chatHistory);
+      const result = xiangse
+        ? await window.aiApi.chat([
+            { role: 'system', content: xiangsePrompt },
+            ...chatHistory.slice(1),
+            { role: 'user', content: pageQuestion(userInput, pageContent) },
+          ])
+        : await window.aiApi.chatWithKnowledge(finalUserInput, pageContent || undefined, chatHistory);
 
       if (result.success && result.content) {
         const aiResponse: Message = {
@@ -387,6 +403,7 @@ export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
           role: 'assistant',
           content: result.content,
           timestamp: new Date(),
+          generated: xiangse ? generatedSource(result.content) : undefined,
           provider: result.provider,
         };
         setMessages((prev) => [...prev, aiResponse]);
@@ -588,6 +605,11 @@ export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
                 <Text size="sm" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
                   {message.content}
                 </Text>
+                {message.generated && onCreate && (
+                  <Button mt="xs" size="xs" onClick={() => onCreate(message.generated!)}>
+                    在香色编辑器中新建
+                  </Button>
+                )}
               </Paper>
             </Group>
           ))}
@@ -643,9 +665,10 @@ export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
           
           <Group justify="space-between" mt="xs">
             <Group gap="xs">
-              {!xiangse&&<Popover opened={showUrlPopover} onChange={setShowUrlPopover} position="top-start">
+              <Popover opened={showUrlPopover} onChange={setShowUrlPopover} position="top-start">
                 <Popover.Target>
                   <ActionIcon
+                    title="分析目标网站"
                     variant={analyzeUrl ? 'light' : 'subtle'}
                     color={analyzeUrl ? 'teal' : undefined}
                     onClick={() => setShowUrlPopover(!showUrlPopover)}
@@ -665,8 +688,15 @@ export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
                     />
                   </Stack>
                 </Popover.Dropdown>
-              </Popover>}
+              </Popover>
 
+              {xiangse && getSummary && (
+                <Button size="compact-xs" variant="light" onClick={() => {
+                  const summary = getSummary();
+                  if (summary) setInput(old => [old, summary].filter(Boolean).join('\n'));
+                  else notifications.show({ message: '请先选择有效的香色书源和动作' });
+                }}>插入测试摘要</Button>
+              )}
               {analyzeUrl && (
                 <Badge
                   size="sm"
@@ -678,7 +708,7 @@ export function AIChatPanel({xiangse=false}:{xiangse?:boolean}={}) {
                     </ActionIcon>
                   }
                 >
-                  {new URL(analyzeUrl).hostname}
+                  {URL.canParse(analyzeUrl) ? new URL(analyzeUrl).hostname : '地址未完整'}
                 </Badge>
               )}
             </Group>

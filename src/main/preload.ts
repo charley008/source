@@ -149,8 +149,9 @@ const fileApiHandler = {
   /**
    * 保存书源到文件
    */
-  saveSourceToFile: (filePath: string, content: string) => {
-    return ipcRenderer.invoke('file:saveSource', filePath, content);
+  confirmDraft: () => ipcRenderer.invoke('file:confirmDraft'),
+  saveSourceToFile: (filePath: string, content: string, expected?: string) => {
+    return ipcRenderer.invoke('file:saveSource', filePath, content, expected);
   },
 
   /**

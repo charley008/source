@@ -97,7 +97,8 @@ declare global {
   interface Window {
     xsApi:import('../../main/preload').XSApi;
     fileApi?: {
-      saveSourceToFile: (filePath: string, content: string) => Promise<{ success: boolean; error?: string }>;
+      confirmDraft: () => Promise<number>;
+      saveSourceToFile: (filePath: string, content: string, expected?: string) => Promise<{ success: boolean; error?: string }>;
       selectSavePath: (defaultPath?: string) => Promise<{ success: boolean; filePath?: string; error?: string }>;
       openFile: () => Promise<{ success: boolean; canceled?: boolean; filePath?: string; content?: string; error?: string }>;
     };
@@ -114,7 +115,6 @@ interface BookSourceState {
   // 是否有未保存的修改
   isModified: boolean;
   // 导入的文件路径（用于同步保存）
-  loadedFilePath: string | null;
   // 调试日志
   debugLogs: DebugLog[];
   // 日志过滤器
@@ -147,7 +147,7 @@ interface BookSourceState {
   createSource: (format?: SourceFormat) => AnySource;
   updateSourceCode: (code: string) => void;
   saveCurrentSource: () => boolean;
-  saveToFile: () => Promise<boolean>;
+  saveToFile: (asCopy?: boolean) => Promise<boolean>;
   deleteSource: (url: string) => void;
   importSources: (jsonStr: string, filePath?: string) => number;
   exportSources: (urls?: string[]) => string;
@@ -224,6 +224,11 @@ function formatParsedData(
   return [];
 }
 
+// One snapshot per opened document, shared by all its source rows.
+type OpenDocument = { path: string; text: string };
+const origins = new Map<string, { file: OpenDocument; index: number }>();
+export const sourcePath = (id: string | null) => id ? origins.get(id)?.file.path : undefined;
+
 export const useBookSourceStore = create<BookSourceState>()(
   persist(
     (set, get) => ({
@@ -231,7 +236,6 @@ export const useBookSourceStore = create<BookSourceState>()(
   activeSourceId: null,
   sourceCode: '',
   isModified: false,
-  loadedFilePath: null,
   debugLogs: [],
   logFilters: ['request', 'parse', 'field', 'error'],
   testMode: 'search',
@@ -294,6 +298,11 @@ export const useBookSourceStore = create<BookSourceState>()(
       if(!parsed.bookSourceUrl||isPackage(parsed))return false;
       const sources = [...state.sources];
 
+      const origin = origins.get(state.activeSourceId);
+      if (origin && parsed.bookSourceUrl !== state.activeSourceId) {
+        origins.delete(state.activeSourceId);
+        origins.set(parsed.bookSourceUrl, origin);
+      }
       if (state.activeSourceId.startsWith('temp://')) {
         const index = sources.findIndex(
           (s) => s.bookSourceUrl === state.activeSourceId
@@ -307,7 +316,6 @@ export const useBookSourceStore = create<BookSourceState>()(
           isModified: false,
         });
       } else {
-        parsed.lastUpdateTime = Date.now();
         const index = sources.findIndex(
           (s) => s.bookSourceUrl === state.activeSourceId
         );
@@ -327,6 +335,7 @@ export const useBookSourceStore = create<BookSourceState>()(
   },
 
   deleteSource: (url: string) => {
+    origins.delete(url);
     const state = get();
     const sources = state.sources.filter((s) => s.bookSourceUrl !== url);
     let newActiveId = state.activeSourceId;
@@ -345,21 +354,39 @@ export const useBookSourceStore = create<BookSourceState>()(
     });
   },
 
-  // 仅保存当前草稿，导入文件可能含有其他书源，不能隐式覆盖。
-  saveToFile: async () => {
+  saveToFile: async (asCopy = false) => {
     const {activeSourceId,sourceCode}=get();
     if(!activeSourceId||!window.fileApi)return false;
     const source=parseDraft(sourceCode);
     if(!source?.bookSourceUrl||isPackage(source))throw Error('请检查书源 URL 和 JSON 格式');
     if(get().sources.some(s=>s.bookSourceUrl===source.bookSourceUrl&&s.bookSourceUrl!==activeSourceId))throw Error('该地址已被其他书源使用');
     const name=String(source.bookSourceName||'booksource').replace(/[\\/:*?"<>|]/g,'_');
-    const path=await window.fileApi.selectSavePath(name+'.json');
-    if(path.error)throw Error(path.error);
-    if(!path.success||!path.filePath)return false;
-    if(!/\.json$/i.test(path.filePath))throw Error('请选择 JSON 文件');
-    const result=await window.fileApi.saveSourceToFile(path.filePath,JSON.stringify([source],null,2));
-    if(!result.success)throw Error(result.error||'文件保存失败');
-    if(get().activeSourceId===activeSourceId&&get().sourceCode===sourceCode)get().saveCurrentSource();
+    const old = origins.get(activeSourceId);
+    const current = !asCopy && old;
+    let path: string;
+    let data: any = [source];
+    if (current) {
+      path = current.file.path;
+      data = JSON.parse(current.file.text);
+      if (Array.isArray(data)) data[current.index] = source;
+      else data = source;
+    } else {
+      const chosen = await window.fileApi.selectSavePath(old?.file.path || name + '.json');
+      if (chosen.error) throw Error(chosen.error);
+      if (!chosen.success || !chosen.filePath) return false;
+      path = chosen.filePath;
+      if (!/\.json$/i.test(path)) throw Error('请选择 JSON 文件');
+      if ([...origins.values()].some(x => x.file.path.toLowerCase() === path.toLowerCase()))
+        throw Error('该文件已打开，请使用保存或选择其他文件名');
+    }
+    const text = JSON.stringify(data, null, 2);
+    const result = await window.fileApi.saveSourceToFile(path, text, current ? current.file.text : undefined);
+    if (!result.success) throw Error(result.error || '文件保存失败');
+    if (current) current.file.text = text;
+    if (get().activeSourceId === activeSourceId && origins.get(activeSourceId) === old) {
+      origins.set(activeSourceId, current || {file:{path,text},index:0});
+      if (get().sourceCode === sourceCode) get().saveCurrentSource();
+    }
     return true;
   },
 
@@ -381,7 +408,10 @@ export const useBookSourceStore = create<BookSourceState>()(
       const state = get();
       const sources = [...state.sources];
 
-      newSources.forEach((source) => {
+      const file = filePath && /\.json$/i.test(filePath) ? {path:filePath,text:jsonStr} : null;
+      newSources.forEach((source,index) => {
+        if (file) origins.set(source.bookSourceUrl,{file,index});
+        else origins.delete(source.bookSourceUrl);
         const existIndex = sources.findIndex(
           (s) => s.bookSourceUrl === source.bookSourceUrl
         );
@@ -399,8 +429,6 @@ export const useBookSourceStore = create<BookSourceState>()(
         activeSourceId: firstSource.bookSourceUrl,
         sourceCode: JSON.stringify(firstSource, null, 2),
         isModified: false,
-        // 记录导入的文件路径
-        loadedFilePath: filePath || state.loadedFilePath,
       });
 
       return newSources.length;
@@ -419,6 +447,7 @@ export const useBookSourceStore = create<BookSourceState>()(
   },
 
   clearAllSources: () => {
+    origins.clear();
     set({
       sources: [],
       activeSourceId: null,

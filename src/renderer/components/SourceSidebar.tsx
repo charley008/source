@@ -1,3 +1,5 @@
+import { canLeaveDraft, saveActiveSource } from './saveActiveSource';
+import { sourcePath } from '../stores/bookSourceStore';
 import { withValidConfig } from '../../shared/xiangse';
 import { useState, useMemo } from 'react';
 import {
@@ -16,6 +18,7 @@ import { notifications } from '@mantine/notifications';
 import {
   IconSearch,
   IconPlus,
+  IconDeviceFloppy,
   IconFolderOpen,
   IconDotsVertical,
   IconTrash,
@@ -35,6 +38,9 @@ type XSControls = {
   data?: Dict;
   create: () => void;
   open: () => void;
+  valid: boolean;
+  save: () => void;
+  output: (ext: string, scope: string) => void;
   remove: (doc: Doc, k: string) => void;
   msg: (text: string) => void;
   leave: () => boolean;
@@ -80,8 +86,8 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
     selectSource,
     createSource,
     importSources,
+    clearAllSources,
     deleteSource,
-    isModified,
     runTestWithParams,
   } = useBookSourceStore();
 
@@ -102,18 +108,18 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
   }, [sources, searchQuery]);
 
   // 新建书源
-  const handleCreate = () => {
+  const handleCreate = async () => {
     if (xs) return xs.create();
-    if (!isModified || confirm('放弃未保存的修改？')) createSource();
+    if (await canLeaveDraft()) createSource();
   };
 
   // 导入书源
   const handleImport = async () => {
     if (xs) return xs.open();
-    if (isModified && !confirm('放弃未保存的修改？')) return;
+    if (!(await canLeaveDraft())) return;
     if (window.fileApi) {
       const r = await window.fileApi.openFile();
-      if (!r.canceled && (!r.content || !importSources(r.content)))
+      if (!r.canceled && (!r.content || !importSources(r.content, r.filePath)))
         notifications.show({
           message: r.error || '未识别书源格式',
           color: 'red',
@@ -193,10 +199,10 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
           ? (source as any).enable
           : 'enabled' in source && source.enabled,
         payload: source,
-        select: (verify = false) => {
+        select: async (verify = false) => {
           if (xs && !xs.leave()) return;
           if (activeSourceId !== url) {
-            if (isModified && !confirm('放弃阅读编辑器的未保存修改？')) return;
+            if (!(await canLeaveDraft())) return;
             selectSource(url);
           }
           xs?.close();
@@ -337,15 +343,16 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
         )}
       </Box>
 
-      {/* 底部工具栏 */}
       <Group
-        p="sm"
+        gap={4}
+        wrap="nowrap"
+        p="xs"
         justify="space-between"
         style={(theme) => ({
           borderTop: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`,
         })}
       >
-        <Group gap="xs">
+        <Group gap={4} wrap="nowrap">
           <Tooltip label="新建书源">
             <ActionIcon
               aria-label="新建书源"
@@ -355,16 +362,104 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
               <IconPlus size={18} />
             </ActionIcon>
           </Tooltip>
-          <Tooltip label="导入书源">
+          <Tooltip
+            label={xs ? '打开 JSON / XBS (Ctrl+O)' : '打开书源 (Ctrl+O)'}
+          >
             <ActionIcon
-              aria-label="导入书源"
+              data-open-source=""
+              aria-label={xs ? '打开 JSON / XBS (Ctrl+O)' : '打开书源 (Ctrl+O)'}
               variant="subtle"
               onClick={handleImport}
             >
               <IconFolderOpen size={18} />
             </ActionIcon>
           </Tooltip>
+          <Tooltip
+            label={
+              xs
+                ? '保存到本机书源库 (Ctrl+S)'
+                : '保存 (Ctrl+S) · ' +
+                  (sourcePath(activeSourceId) || '选择保存位置')
+            }
+          >
+            <ActionIcon
+              variant="subtle"
+              aria-label="保存"
+              data-tour="save-btn"
+              disabled={xs ? !xs.valid : !activeSourceId}
+              onClick={() => (xs ? xs.save() : void saveActiveSource())}
+            >
+              <IconDeviceFloppy size={18} />
+            </ActionIcon>
+          </Tooltip>
         </Group>
+        <Menu position="top-end" withinPortal>
+          <Menu.Target>
+            <ActionIcon variant="subtle" aria-label="更多文件操作">
+              <IconDotsVertical size={18} />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            {xs ? (
+              ['当前源', '整包'].map((scope) => (
+                <div key={scope}>
+                  <Menu.Label>{scope}</Menu.Label>
+                  {['json', 'xbs'].map((ext) => (
+                    <Menu.Item
+                      key={ext}
+                      disabled={!xs.valid}
+                      onClick={() => xs.output(ext, scope)}
+                    >
+                      导出 {ext.toUpperCase()}
+                      {scope === '当前源' && ext === 'json'
+                        ? '　Ctrl+Shift+S'
+                        : ''}
+                    </Menu.Item>
+                  ))}
+                </div>
+              ))
+            ) : (
+              <>
+                <Menu.Item
+                  disabled={!activeSourceId}
+                  onClick={() => void saveActiveSource(true)}
+                >
+                  另存为…　Ctrl+Shift+S
+                </Menu.Item>
+                <Menu.Item
+                  onClick={async () => {
+                    if (await canLeaveDraft())
+                      createSource(SourceFormat.Yiciyuan);
+                  }}
+                >
+                  新建异次元图源
+                </Menu.Item>
+                <Menu.Item
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent('open-xs', { detail: { create: true } }),
+                    )
+                  }
+                >
+                  新建香色书源
+                </Menu.Item>
+                <Menu.Divider />
+                <Menu.Item
+                  color="red"
+                  onClick={async () => {
+                    if (
+                      (await canLeaveDraft()) &&
+                      confirm('清空阅读书源列表？磁盘文件将保留。')
+                    )
+                      clearAllSources();
+                  }}
+                >
+                  清空列表
+                </Menu.Item>
+              </>
+            )}
+          </Menu.Dropdown>
+        </Menu>
       </Group>
     </Box>
   );

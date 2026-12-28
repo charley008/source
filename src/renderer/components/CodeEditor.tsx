@@ -1,5 +1,4 @@
-import {saveActiveSource} from './saveActiveSource';
-import { useCallback, useRef, useState } from 'react';
+import { useLayoutEffect, useCallback, useRef, useState } from 'react';
 import {
   Box,
   Group,
@@ -65,6 +64,17 @@ export function CodeEditor() {
 
   const { colorScheme } = useMantineColorScheme();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const gutter = useRef<HTMLDivElement>(null);
+  const [line, setLine] = useState(1);
+  const syncLine = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const n = el.value.slice(0, el.selectionStart).split('\n').length;
+    setLine(n);
+    el.style.backgroundPositionY = (16 + (n - 1) * 24) + 'px';
+    if (gutter.current) gutter.current.style.transform = 'translateY(-' + el.scrollTop + 'px)';
+  };
+  useLayoutEffect(syncLine, [sourceCode, activeSourceId, editorViewMode]);
   const containerRef = useRef<HTMLDivElement>(null);
   const [tooltip, setTooltip] = useState<{
     visible: boolean;
@@ -91,10 +101,6 @@ export function CodeEditor() {
   }, [sourceCode, updateSourceCode]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.ctrlKey && e.key === 's') {
-      e.preventDefault();
-      void saveActiveSource();
-    }
     if (e.ctrlKey && e.key === 'b') {
       e.preventDefault();
       formatCode();
@@ -234,12 +240,22 @@ export function CodeEditor() {
         onClick={editorViewMode === 'text' ? handleContainerClick : undefined}
       >
         {editorViewMode === 'text' && (
-          <Box style={{ position: 'absolute', inset: 0, overflow: 'auto' }}>
+          <Box style={{ position: 'absolute', inset: 0, overflow: 'hidden', display: 'flex' }}>
+            <Box aria-hidden style={{background:'var(--mantine-color-default-hover)',borderRight:'1px solid var(--mantine-color-default-border)',overflow:'hidden',flexShrink:0}}>
+              <div ref={gutter} style={{padding:'16px 10px',minWidth:44,textAlign:'right',font:'13px/24px var(--mantine-font-family-monospace)',userSelect:'none',color:'var(--mantine-color-dimmed)'}}>
+                {sourceCode.split('\n').map((_,i) => <div key={i} style={line===i+1 ? {color:'var(--mantine-color-teal-6)',fontWeight:700} : undefined}>{i+1}</div>)}
+              </div>
+            </Box>
             <textarea
+              key={activeSourceId}
+              wrap="off"
+              aria-label="书源 JSON"
+              onScroll={syncLine}
+              onSelect={syncLine}
               ref={textareaRef}
               style={{
                 display: 'block',
-                minHeight: '100%',
+                height: '100%', minWidth: 0, boxSizing:'border-box',
                 width: '100%',
                 resize: 'none',
                 border: 'none',
@@ -248,7 +264,10 @@ export function CodeEditor() {
                 padding: 16,
                 fontFamily: 'var(--mantine-font-family-monospace)',
                 fontSize: 13,
-                lineHeight: 1.8,
+                lineHeight: '24px',
+                caretColor: 'var(--mantine-color-teal-6)',
+                backgroundImage: 'linear-gradient(rgba(18,184,134,.08),rgba(18,184,134,.08))',
+                backgroundSize: '100% 24px', backgroundRepeat: 'no-repeat', backgroundAttachment: 'local',
                 outline: 'none',
               }}
               value={sourceCode}

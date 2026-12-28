@@ -1,5 +1,5 @@
-import {saveActiveSource} from './saveActiveSource';
-import { useState } from 'react';
+import { canLeaveDraft, saveActiveSource } from './saveActiveSource';
+import { useEffect, useState } from 'react';
 import {
   Group,
   ActionIcon,
@@ -7,14 +7,10 @@ import {
   Text,
   Tooltip,
   Divider,
-  Menu,
   useMantineColorScheme,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
-  IconPlus,
-  IconFolderOpen,
-  IconDeviceFloppy,
   IconTransform,
   IconSettings,
   IconSparkles,
@@ -23,17 +19,20 @@ import {
   IconCode,
   IconSun,
   IconMoon,
-  IconTrash,
-  IconChevronDown,
   IconHelp,
 } from '@tabler/icons-react';
 import { useBookSourceStore } from '../stores/bookSourceStore';
-import { SourceFormat, detectSourceFormat, getSourceFormatLabel } from '../types';
+import {
+  SourceFormat,
+  detectSourceFormat,
+  getSourceFormatLabel,
+} from '../types';
 import { useAppTour } from './AppTour';
 import { convertSource } from '../utils/sourceConverter';
 import { SettingsModal } from './SettingsModal';
 
 interface TopToolbarProps {
+  xs?: { name?: string; modified: boolean; leave: () => void };
   isLeftCollapsed: boolean;
   isRightCollapsed: boolean;
   isBottomCollapsed: boolean;
@@ -45,6 +44,7 @@ interface TopToolbarProps {
 }
 
 export function TopToolbar({
+  xs,
   isLeftCollapsed,
   isRightCollapsed,
   isBottomCollapsed,
@@ -54,120 +54,53 @@ export function TopToolbar({
   onToggleBottom,
   onToggleAI,
 }: TopToolbarProps) {
-  const {
-    sources,
-    activeSourceId,
-    isModified,
-    createSource,
-    importSources,
-    clearAllSources,
-  } = useBookSourceStore();
+  const { sources, activeSourceId, isModified } = useBookSourceStore();
 
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
   const { resetTour } = useAppTour();
-  const [formatVersion, refreshFormat]=useState(0);
+  const [formatVersion, refreshFormat] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const activeSource = sources.find(
-    (s) => s.bookSourceUrl === activeSourceId
-  );
+  const activeSource = sources.find((s) => s.bookSourceUrl === activeSourceId);
 
-  // 新建书源
-  const handleCreateLegado = () => {
-    createSource(SourceFormat.Legado);
-    notifications.show({
-      message: '已创建 Legado 书源',
-      color: 'blue',
-    });
-  };
-
-  const handleCreateYiciyuan = () => {
-    createSource(SourceFormat.Yiciyuan);
-    notifications.show({
-      message: '已创建异次元图源',
-      color: 'grape',
-    });
-  };
-
-  // 导入书源
-  const handleImport = async () => {
-    // 使用 Electron dialog 选择文件，可以获取完整路径
-    if (window.fileApi) {
-      const result = await window.fileApi.openFile();
-      if (result.canceled) return;
-      if (!result.success || !result.content) {
-        notifications.show({
-          title: '导入失败',
-          message: result.error || '无法读取文件',
-          color: 'red',
-        });
-        return;
+  const inXS = !!xs;
+  useEffect(() => {
+    if (inXS) return;
+    const shortcut = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const key = e.key.toLowerCase();
+      if (key === 's') {
+        e.preventDefault();
+        if (!e.repeat) void saveActiveSource(e.shiftKey);
+      } else if (key === 'o') {
+        e.preventDefault();
+        document
+          .querySelector<HTMLButtonElement>('[data-open-source]')
+          ?.click();
       }
-      
-      const count = importSources(result.content, result.filePath);
-      if (count > 0) {
-        notifications.show({
-          title: '导入成功',
-          message: `成功导入 ${count} 个书源\n文件: ${result.filePath}`,
-          color: 'teal',
-        });
-      } else {
-        notifications.show({
-          title: '导入失败',
-          message: '请检查文件格式',
-          color: 'red',
-        });
-      }
-    } else {
-      // 降级方案：使用 input 元素（无法获取完整路径）
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = '.json';
-      input.onchange = async (e) => {
-        const file = (e.target as HTMLInputElement).files?.[0];
-        if (file) {
-          const text = await file.text();
-          const count = importSources(text);
-          if (count > 0) {
-            notifications.show({
-              title: '导入成功',
-              message: `成功导入 ${count} 个书源`,
-              color: 'teal',
-            });
-          } else {
-            notifications.show({
-              title: '导入失败',
-              message: '请检查文件格式',
-              color: 'red',
-            });
-          }
+    };
+    let closing = false;
+    const beforeClose = (e: BeforeUnloadEvent) => {
+      if (!useBookSourceStore.getState().isModified) return;
+      e.preventDefault();
+      e.returnValue = false;
+      if (closing) return;
+      closing = true;
+      void canLeaveDraft().then((ok) => {
+        closing = false;
+        if (ok) {
+          window.removeEventListener('beforeunload', beforeClose);
+          window.close();
         }
-        input.remove();
-      };
-      input.click();
-    }
-  };
-
-  const handleSave = saveActiveSource;
-
-  // 清空书源
-  const handleClear = () => {
-    if (sources.length === 0) {
-      notifications.show({
-        message: '书源列表已为空',
-        color: 'blue',
       });
-      return;
-    }
-    if (window.confirm(`确定要清空所有 ${sources.length} 个书源吗？此操作不可恢复！`)) {
-      clearAllSources();
-      notifications.show({
-        title: '已清空',
-        message: '所有书源已清空',
-        color: 'teal',
-      });
-    }
-  };
+    };
+    window.addEventListener('beforeunload', beforeClose);
+    window.addEventListener('keydown', shortcut);
+    return () => {
+      window.removeEventListener('beforeunload', beforeClose);
+      window.removeEventListener('keydown', shortcut);
+    };
+  }, [inXS]);
 
   // 图源转换（仅支持图片类型）
   const handleConvertSource = () => {
@@ -180,7 +113,7 @@ export function TopToolbar({
     }
 
     const convertResult = convertSource(activeSource);
-    
+
     // 检查转换是否成功
     if (!convertResult.success) {
       notifications.show({
@@ -190,16 +123,17 @@ export function TopToolbar({
       });
       return;
     }
-    
+
     // 更新源代码并保存到列表
     const newCode = JSON.stringify(convertResult.result, null, 2);
     const store = useBookSourceStore.getState();
     store.updateSourceCode(newCode);
-    store.saveCurrentSource(); // 保存到列表，触发类型更新
-    
-    const fromLabel = convertResult.fromFormat === SourceFormat.Yiciyuan ? '异次元' : 'Legado';
-    const toLabel = convertResult.toFormat === SourceFormat.Yiciyuan ? '异次元' : 'Legado';
-    
+
+    const fromLabel =
+      convertResult.fromFormat === SourceFormat.Yiciyuan ? '异次元' : 'Legado';
+    const toLabel =
+      convertResult.toFormat === SourceFormat.Yiciyuan ? '异次元' : 'Legado';
+
     notifications.show({
       title: '转换成功',
       message: `已将 ${fromLabel} 图源转换为 ${toLabel} 格式`,
@@ -211,17 +145,23 @@ export function TopToolbar({
     <Group
       h={48}
       px="sm"
-      justify="space-between"
+      data-toolbar=""
+      wrap="nowrap"
       style={(theme) => ({
+        display: 'grid',
+        gridTemplateColumns:
+          'minmax(max-content, 1fr) minmax(0, 2fr) minmax(max-content, 1fr)',
+        flexShrink: 0,
         borderBottom: `1px solid ${
           colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]
         }`,
-        backgroundColor: colorScheme === 'dark' ? theme.colors.dark[7] : theme.white,
+        backgroundColor:
+          colorScheme === 'dark' ? theme.colors.dark[7] : theme.white,
       })}
     >
       {/* 左侧操作按钮 */}
-      <Group gap="xs">
-        <Tooltip label="切换书源列表 (Ctrl+B)" position="bottom">
+      <Group gap={6} wrap="nowrap">
+        <Tooltip label="切换书源列表" position="bottom">
           <ActionIcon
             variant={isLeftCollapsed ? 'subtle' : 'light'}
             size="lg"
@@ -234,114 +174,111 @@ export function TopToolbar({
         <Divider orientation="vertical" mx={4} />
 
         <Group gap={4}>
-          <Button size="xs" variant="light" color="teal" onClick={()=>window.dispatchEvent(new Event('open-xs'))}>香色闺阁</Button>
-          {/* 新建书源下拉菜单 */}
-          <Menu position="bottom-start" withinPortal>
-            <Menu.Target>
-              <Tooltip label="新建书源" position="bottom">
-                <ActionIcon variant="subtle" size="lg">
-                  <Group gap={2}>
-                    <IconPlus size={18} />
-                    <IconChevronDown size={12} />
-                  </Group>
-                </ActionIcon>
-              </Tooltip>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Label>选择书源格式</Menu.Label>
-              <Menu.Item onClick={()=>window.dispatchEvent(new CustomEvent('open-xs',{detail:{create:true}}))}>香色闺阁 · 文字小说</Menu.Item>
-              <Menu.Item onClick={handleCreateLegado}>
-                <Group gap="xs">
-                  <Text size="sm" c="blue">Legado 书源</Text>
-                  <Text size="xs" c="dimmed">（文本/图片/音频）</Text>
-                </Group>
-              </Menu.Item>
-              <Menu.Item onClick={handleCreateYiciyuan}>
-                <Group gap="xs">
-                  <Text size="sm" c="grape">异次元图源</Text>
-                  <Text size="xs" c="dimmed">（漫画专用）</Text>
-                </Group>
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-
-          <Tooltip label="导入书源" position="bottom">
-            <ActionIcon variant="subtle" size="lg" onClick={handleImport}>
-              <IconFolderOpen size={18} />
-            </ActionIcon>
-          </Tooltip>
-
-          <Tooltip label="清空书源" position="bottom">
-            <ActionIcon
-              variant="subtle"
-              size="lg"
-              color="red"
-              onClick={handleClear}
-              disabled={sources.length === 0}
-            >
-              <IconTrash size={18} />
-            </ActionIcon>
-          </Tooltip>
-
-          <Tooltip label="保存 (Ctrl+S)" position="bottom">
-            <ActionIcon
-              variant="subtle"
-              size="lg"
-              onClick={handleSave}
-              disabled={!isModified}
-              data-tour="save-btn"
-            >
-              <IconDeviceFloppy size={18} />
-            </ActionIcon>
-          </Tooltip>
+          <Button
+            size="xs"
+            variant="light"
+            color="teal"
+            onClick={
+              xs ? xs.leave : () => window.dispatchEvent(new Event('open-xs'))
+            }
+          >
+            切换模式
+          </Button>
         </Group>
 
-        <Divider orientation="vertical" mx={4} />
-
-        <Tooltip label="图源转换 (异次元 ↔ Legado)" position="bottom">
-          <ActionIcon 
-            variant="subtle" 
-            size="lg" 
-            onClick={handleConvertSource}
-            disabled={!activeSource}
-            data-tour="convert-btn"
-          >
-            <IconTransform size={18} />
-          </ActionIcon>
-        </Tooltip>
-      </Group>
-
-      {/* 中间标题 */}
-      <Group gap="xs">
-        <Text fw={600} size="sm">书源调试器</Text>
-        {activeSource && (
+        {!xs && (
           <>
-            <Text c="dimmed" size="sm">-</Text>
-            {/* 显示源格式标签 */}
-            {(() => {
-              let format = detectSourceFormat(activeSource);
-              try {format=detectSourceFormat(JSON.parse(useBookSourceStore.getState().sourceCode))}catch{}
-              if(format===SourceFormat.Unknown)return <select key={formatVersion} title="阅读与异次元特征相同或缺失" value={sessionStorage.getItem('legacy-format:'+activeSourceId)||''} onChange={e=>{
-               sessionStorage.setItem('legacy-format:'+activeSourceId,e.target.value)
-               refreshFormat(v=>v+1)
-              }}><option value="">规则特征相同 · 选择格式</option><option value="legado">阅读</option><option value="yiciyuan">异次元</option></select>
-              const isYiciyuan = format === SourceFormat.Yiciyuan;
-              return (
-                <Text size="sm" c={isYiciyuan ? 'grape' : 'blue'} fw={500}>
-                  [{getSourceFormatLabel(format)}]
-                </Text>
-              );
-            })()}
-            <Text c="dimmed" size="sm">{activeSource.bookSourceName}</Text>
-            {isModified && (
-              <Text c="teal" size="sm">●</Text>
-            )}
+            <Divider orientation="vertical" mx={4} />
+
+            <Tooltip label="图源转换 (异次元 ↔ Legado)" position="bottom">
+              <ActionIcon
+                variant="subtle"
+                size="lg"
+                onClick={handleConvertSource}
+                disabled={!activeSource}
+                data-tour="convert-btn"
+              >
+                <IconTransform size={18} />
+              </ActionIcon>
+            </Tooltip>
           </>
         )}
       </Group>
 
-      {/* 右侧操作按钮 */}
-      <Group gap="xs">
+      {/* 中间标题 */}
+      <Group
+        gap={7}
+        wrap="nowrap"
+        justify="center"
+        style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden' }}
+      >
+        <Text fw={600} size="sm">
+          书源调试器
+        </Text>
+        <Text c="dimmed" size="sm">
+          -
+        </Text>
+        {xs ? (
+          <Text size="sm" c="teal" fw={500}>
+            [香色闺阁]
+          </Text>
+        ) : !activeSource ? (
+          <Text size="sm" c="blue" fw={500}>
+            [阅读 / 异次元]
+          </Text>
+        ) : (
+          <>
+            {/* 显示源格式标签 */}
+            {(() => {
+              let format = detectSourceFormat(activeSource);
+              try {
+                format = detectSourceFormat(
+                  JSON.parse(useBookSourceStore.getState().sourceCode),
+                );
+              } catch {}
+              if (format === SourceFormat.Unknown)
+                return (
+                  <select
+                    key={formatVersion}
+                    title="阅读与异次元特征相同或缺失"
+                    value={
+                      sessionStorage.getItem(
+                        'legacy-format:' + activeSourceId,
+                      ) || ''
+                    }
+                    onChange={(e) => {
+                      sessionStorage.setItem(
+                        'legacy-format:' + activeSourceId,
+                        e.target.value,
+                      );
+                      refreshFormat((v) => v + 1);
+                    }}
+                  >
+                    <option value="">阅读 / 异次元</option>
+                    <option value="legado">阅读</option>
+                    <option value="yiciyuan">异次元</option>
+                  </select>
+                );
+              const isYiciyuan = format === SourceFormat.Yiciyuan;
+              return (
+                <Text size="sm" c={isYiciyuan ? 'grape' : 'blue'} fw={500}>
+                  [{isYiciyuan ? '异次元' : '阅读'}]
+                </Text>
+              );
+            })()}
+          </>
+        )}
+        <Text c="dimmed" size="sm" truncate="end" style={{ minWidth: 0 }}>
+          {xs ? xs.name : activeSource?.bookSourceName}
+        </Text>
+        {(xs ? xs.modified : isModified) && (
+          <Text title="未保存" c="teal" size="sm">
+            ●
+          </Text>
+        )}
+      </Group>
+
+      <Group gap={6} wrap="nowrap" justify="flex-end">
         <Tooltip label="切换AI助手面板" position="bottom">
           <Button
             variant={isAICollapsed ? 'subtle' : 'light'}
@@ -350,13 +287,16 @@ export function TopToolbar({
             onClick={onToggleAI}
             data-tour="ai-toggle"
           >
-            AI识别
+            AI 助手
           </Button>
         </Tooltip>
 
         <Divider orientation="vertical" mx={4} />
 
-        <Tooltip label="切换控制台 (Ctrl+`)" position="bottom">
+        <Tooltip
+          label={xs ? '切换控制台' : '切换控制台 (Ctrl+`)'}
+          position="bottom"
+        >
           <ActionIcon
             variant={isBottomCollapsed ? 'subtle' : 'light'}
             size="lg"
@@ -366,7 +306,10 @@ export function TopToolbar({
           </ActionIcon>
         </Tooltip>
 
-        <Tooltip label="切换调试面板 (Ctrl+Shift+D)" position="bottom">
+        <Tooltip
+          label={xs ? '切换调试面板' : '切换调试面板 (Ctrl+Shift+D)'}
+          position="bottom"
+        >
           <ActionIcon
             variant={isRightCollapsed ? 'subtle' : 'light'}
             size="lg"
@@ -376,9 +319,20 @@ export function TopToolbar({
           </ActionIcon>
         </Tooltip>
 
-        <Tooltip label={colorScheme === 'dark' ? '切换到浅色模式' : '切换到深色模式'} position="bottom">
-          <ActionIcon variant="subtle" size="lg" onClick={() => toggleColorScheme()}>
-            {colorScheme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+        <Tooltip
+          label={colorScheme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
+          position="bottom"
+        >
+          <ActionIcon
+            variant="subtle"
+            size="lg"
+            onClick={() => toggleColorScheme()}
+          >
+            {colorScheme === 'dark' ? (
+              <IconSun size={18} />
+            ) : (
+              <IconMoon size={18} />
+            )}
           </ActionIcon>
         </Tooltip>
 
@@ -389,14 +343,21 @@ export function TopToolbar({
         </Tooltip>
 
         <Tooltip label="设置" position="bottom">
-          <ActionIcon variant="subtle" size="lg" onClick={() => setSettingsOpen(true)}>
+          <ActionIcon
+            variant="subtle"
+            size="lg"
+            onClick={() => setSettingsOpen(true)}
+          >
             <IconSettings size={18} />
           </ActionIcon>
         </Tooltip>
       </Group>
 
       {/* 设置模态框 */}
-      <SettingsModal opened={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal
+        opened={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
     </Group>
   );
 }

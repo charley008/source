@@ -48,7 +48,7 @@ const StepContent = ({ step }: { step: number }) => {
         <Text size="sm">• 点击 <strong>+</strong> 新建书源</Text>
         <Text size="sm">• 点击 <strong>📂</strong> 导入 JSON 文件</Text>
         <Text size="sm">• 点击书源名称切换编辑</Text>
-        <Text size="sm">• 点击顶部保存按钮另存当前书源</Text>
+        <Text size="sm">• 在左侧列表底部打开和保存文件</Text>
       </Stack>
     </Stack>,
     // Step 2: 图源转化
@@ -156,8 +156,8 @@ const StepContent = ({ step }: { step: number }) => {
       <Text size="sm" c="dimmed">编辑完成后记得保存：</Text>
       <Stack gap={4}>
         <Text size="sm">• <strong>Ctrl+S</strong> 快速保存当前书源</Text>
-        <Text size="sm">• 点击此按钮保存到内存/文件</Text>
-        <Text size="sm">• 按 Ctrl+S 另存当前书源</Text>
+        <Text size="sm">• 保存会覆盖原文件，新建书源首次保存时选择位置</Text>
+        <Text size="sm">• 按 Ctrl+Shift+S 另存为</Text>
       </Stack>
     </Stack>,
   ];
@@ -173,7 +173,7 @@ const tourSteps = [
   { selector: '[data-tour="debug-panel"]', position: 'left' as const },
   { selector: '[data-tour="ai-toggle"]', position: 'bottom' as const },  // AI 助手面板
   { selector: '[data-tour="ai-settings"]', position: 'left' as const },  // AI 配置（设置按钮）
-  { selector: '[data-tour="save-btn"]', position: 'bottom' as const },
+  { selector: '[data-tour="save-btn"]', position: 'top' as const },
 ];
 
 // 自定义导航组件

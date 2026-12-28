@@ -180,28 +180,6 @@
 .xs-source:hover > button:last-child {
   opacity: 1;
 }
-.xs .xs-toolbar {
-  display: grid;
-  grid-template-columns: 1fr minmax(0, 1fr) 1fr;
-  align-items: center;
-  gap: 7px;
-}
-.xs .xs-title {
-  justify-content: center;
-  white-space: nowrap;
-}
-.xs .xs-title > :not([title]) {
-  flex-shrink: 0;
-}
-@media (max-width: 1240px) {
-  .xs .xs-toolbar {
-    grid-template-columns: 1fr 1fr;
-  }
-  .xs .xs-title {
-    grid-column: 1/-1;
-    grid-row: 1;
-  }
-}
 .xs-edit {
   container-type: inline-size;
 }
