@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import appIcon from '../../../assets/icon.png';
 import {
+  Select, TextInput,
   Modal,
   Stack,
   Group,
@@ -55,9 +56,33 @@ export function SettingsModal({ opened, onClose }: SettingsModalProps) {
     checked: false,
   });
 
+  const [mode, setMode] = useState('system');
+  const [address, setAddress] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function proxySettings(save: boolean) {
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await window.electron.ipcRenderer.invoke(
+        save ? 'proxy:set' : 'proxy:get',
+        { mode, address: mode === 'custom' ? address : '' },
+      ) as {mode:string;address:string};
+      setMode(result.mode);
+      setAddress(result.address);
+      if (save) setMessage('已保存，下次测试生效');
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // 获取应用版本
   useEffect(() => {
     if (opened) {
+      void proxySettings(false);
       window.electron?.ipcRenderer?.invoke('app:getVersion').then((version: string) => {
         setAppVersion(version || '0.0.0');
       }).catch(() => {
@@ -227,6 +252,22 @@ export function SettingsModal({ opened, onClose }: SettingsModalProps) {
           </Stack>
         </Box>
 
+        <Divider />
+        <Stack gap="xs">
+          <Text fw={600}>书源网络代理</Text>
+          <Text size="xs" c="dimmed">阅读和香色的 HTTP 与 WebView 共用，默认跟随系统。请在测试结束后切换。</Text>
+          <Group wrap="nowrap">
+            <Select flex={1} value={mode} allowDeselect={false} disabled={busy}
+              aria-label="代理模式"
+              data={[{value:'system',label:'跟随系统'}, {value:'direct',label:'直连'}, {value:'custom',label:'自定义代理'}]}
+              onChange={v => {if (v) setMode(v); setMessage('');}} />
+            <Button loading={busy} onClick={() => proxySettings(true)}>保存代理</Button>
+          </Group>
+          {mode === 'custom' && <TextInput label="代理地址" disabled={busy}
+            placeholder="http://127.0.0.1:10801 或 socks5://127.0.0.1:10801"
+            value={address} onChange={e => {setAddress(e.currentTarget.value); setMessage('');}} />}
+          {message && <Text size="xs" c={message.startsWith('已保存') ? 'teal' : 'red'}>{message}</Text>}
+        </Stack>
         <Divider />
 
         {/* 更新状态 */}

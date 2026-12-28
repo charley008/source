@@ -1,3 +1,5 @@
+import { ProxyAgent } from 'undici';
+import { begin, fields } from '../traffic';
 import { createHash } from 'node:crypto';
 import iconv from 'iconv-lite';
 import { CookieJar } from 'tough-cookie';
@@ -169,6 +171,7 @@ export class Network {
       delay: number,
     ) => Promise<{ raw: string; final: string; status: number }>,
     private viewState?: (id: string, url: string) => Promise<string>,
+    private route?: (url:string)=>Promise<string>,
   ) {}
   jars = new Map<string, CookieJar>();
   snapshots = new Map<string, Snapshot>();
@@ -215,79 +218,105 @@ export class Network {
       const h = new Headers(headers);
       const cookie = jar.getCookieStringSync(url);
       if (cookie && !h.has('cookie')) h.set('cookie', cookie);
-      const res = await fetch(url, {
+      const flow = begin(
+        '香色',
+        'HTTP',
         method,
-        headers: h,
-        body,
-        redirect: 'manual',
-        signal,
-      });
-      for (const c of res.headers.getSetCookie())
-        jar.setCookieSync(c, url, { ignoreError: true });
-      const location = res.headers.get('location');
-      if (location && [301, 302, 303, 307, 308].includes(res.status)) {
-        await res.body?.cancel();
-        const target = absolute(location, url);
-        req.summary.redirects.push({
-          status: res.status,
-          from: redact(url),
-          to: redact(target),
+        url,
+        Object.fromEntries(h.entries()),
+        body == null ? undefined : String(body),
+      );
+      let dispatcher: ProxyAgent | undefined;
+      try {
+        const proxy=await this.route?.(url);
+        flow.update({proxy:proxy || '直连'});
+        if(proxy) dispatcher=new ProxyAgent(proxy);
+        const res = await fetch(url, {
+          ...(dispatcher ? {dispatcher} : {}),
+          method,
+          headers: h,
+          body,
+          redirect: 'manual',
+          signal,
         });
-        if (new URL(target).origin !== new URL(url).origin) {
-          if (body && [307, 308].includes(res.status))
-            throw Error('已阻止跨域转发 POST 正文');
-          const keys: string[] = [];
-          headers.forEach((_, key) => keys.push(key));
-          for (const key of keys)
-            if (!['accept', 'accept-language', 'user-agent'].includes(key))
-              headers.delete(key);
-          headers.delete('cookie');
-          headers.delete('authorization');
+        const response = fields(Object.fromEntries(res.headers.entries()));
+        if (res.headers.has('set-cookie'))
+          response['set-cookie'] = res.headers.getSetCookie().join('\n');
+        flow.update({ status: res.status, response });
+        for (const c of res.headers.getSetCookie())
+          jar.setCookieSync(c, url, { ignoreError: true });
+        const location = res.headers.get('location');
+        if (location && [301, 302, 303, 307, 308].includes(res.status)) {
+          await res.body?.cancel();
+          const target = absolute(location, url);
+          req.summary.redirects.push({
+            status: res.status,
+            from: redact(url),
+            to: redact(target),
+          });
+          if (new URL(target).origin !== new URL(url).origin) {
+            if (body && [307, 308].includes(res.status))
+              throw Error('已阻止跨域转发 POST 正文');
+            const keys: string[] = [];
+            headers.forEach((_, key) => keys.push(key));
+            for (const key of keys)
+              if (!['accept', 'accept-language', 'user-agent'].includes(key))
+                headers.delete(key);
+            headers.delete('cookie');
+            headers.delete('authorization');
+          }
+          if ([301, 302, 303].includes(res.status)) {
+            method = 'GET';
+            body = undefined;
+            headers.delete('content-type');
+          }
+          flow.finish({ note: '重定向' });
+          url = target;
+          continue;
         }
-        if ([301, 302, 303].includes(res.status)) {
-          method = 'GET';
-          body = undefined;
-          headers.delete('content-type');
+        const parts: Buffer[] = [];
+        let size = 0;
+        const reader = res.body?.getReader();
+        while (reader) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > 6 * 1024 * 1024) {
+            await reader.cancel();
+            throw Error('响应超过 6 MiB');
+          }
+          parts.push(Buffer.from(value));
         }
-        url = target;
-        continue;
+        const bytes = Buffer.concat(parts);
+        const encoding =
+          req.encoding ||
+          /charset=["']?([\w-]+)/i.exec(
+            (res.headers.get('content-type') || '') +
+              ' ' +
+              bytes.subarray(0, 2048).toString('latin1'),
+          )?.[1] ||
+          'utf8';
+        const saved = {
+          raw: iconv.decode(bytes, encoding),
+          final: res.url,
+          status: res.status,
+          encoding,
+          cookieState: state(),
+          context: {
+            query: t.query,
+            filters: t.filters,
+            keyword: t.keyword,
+            page: t.page,
+          },
+        };
+        flow.finish({ body: saved.raw, size });
+        return this.save(req.key, saved);
+      } catch (error) {
+        flow.finish({ error: String(error) });
+        throw error;
+      } finally {
+        void dispatcher?.destroy();
       }
-      const parts: Buffer[] = [];
-      let size = 0;
-      const reader = res.body?.getReader();
-      while (reader) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > 6 * 1024 * 1024) {
-          await reader.cancel();
-          throw Error('响应超过 6 MiB');
-        }
-        parts.push(Buffer.from(value));
-      }
-      const bytes = Buffer.concat(parts);
-      const encoding =
-        req.encoding ||
-        /charset=["']?([\w-]+)/i.exec(
-          (res.headers.get('content-type') || '') +
-            ' ' +
-            bytes.subarray(0, 2048).toString('latin1'),
-        )?.[1] ||
-        'utf8';
-      const saved = {
-        raw: iconv.decode(bytes, encoding),
-        final: res.url,
-        status: res.status,
-        encoding,
-        cookieState: state(),
-        context: {
-          query: t.query,
-          filters: t.filters,
-          keyword: t.keyword,
-          page: t.page,
-        },
-      };
-      return this.save(req.key, saved);
     }
     throw Error('重定向循环或超过 10 次');
   }

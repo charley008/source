@@ -75,6 +75,15 @@ importers:
       autoprefixer:
         specifier: ^10.4.22
         version: 10.4.22(postcss@8.5.6)
+      http-proxy-agent:
+        specifier: 5.0.0
+        version: 5.0.0
+      https-proxy-agent:
+        specifier: 5.0.1
+        version: 5.0.1
+      socks-proxy-agent:
+        specifier: 7.0.0
+        version: 7.0.0
       axios:
         specifier: ^1.13.2
         version: 1.13.2
@@ -132,6 +141,9 @@ importers:
       source-map-support:
         specifier: ^0.5.21
         version: 0.5.21
+      tldts:
+        specifier: 6.1.86
+        version: 6.1.86
       tough-cookie:
         specifier: 5.1.2
         version: 5.1.2

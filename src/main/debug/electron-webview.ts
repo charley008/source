@@ -1,3 +1,5 @@
+import { configureProxy } from './source-proxy';
+import {observeWebView} from './traffic';
 import { createHash } from 'node:crypto';
 import { BrowserWindow, session, type Session } from 'electron';
 export interface WebViewResult {
@@ -57,11 +59,16 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
   let body: string | undefined;
   let finalUrl = url;
 
+  let finishTraffic: ReturnType<typeof observeWebView> | undefined;
+  let failure: string | undefined;
+  let loadedAt = 0, scriptAt = 0;
   try {
+    const ses = getSession(sourceKey);
+    await configureProxy(ses);
     window = new BrowserWindow({
       show: false,
       webPreferences: {
-        session: getSession(sourceKey),
+        session: ses,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -89,6 +96,10 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
     await network.sendCommand('Network.enable', { maxTotalBufferSize: 8_000_000, maxResourceBufferSize: 6_000_000 });
     const { frameTree } = await network.sendCommand('Page.getFrameTree');
     const mainFrameId = frameTree.frame.id;
+    finishTraffic = observeWebView(network, '阅读 WebView', mainFrameId, ses);
+    await network.sendCommand('Fetch.enable', {
+      patterns: [{ urlPattern: '*', resourceType: 'Fetch', requestStage: 'Response' }],
+    }).catch(() => {});
     network.on('message', (_event, method, event) => {
       if (method === 'Network.requestWillBeSent' && event.type === 'Document' && event.frameId === mainFrameId) {
         documentId = event.requestId;
@@ -139,6 +150,7 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
       } finally {
         contents.removeListener('did-finish-load', finish);
       }
+      loadedAt = Date.now();
       await delay(delayTime);
       if (options.html) {
         await contents.executeJavaScript(
@@ -146,6 +158,7 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
         );
         await delay(500);
       }
+      scriptAt = Date.now();
       const script = javaScript || readHtml;
       for (let attempt = 0; attempt < 21; attempt++) {
         const value = await contents.executeJavaScript(script);
@@ -171,6 +184,7 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
     ]);
     return { success: true, body, url: finalUrl, statusCode, headers: responseHeaders, networkBody, responseTime: Date.now() - started };
   } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
     return {
       success: false, body, url: finalUrl, statusCode, headers: responseHeaders, networkBody: capturedBody,
       error: error instanceof Error ? error.message : String(error),
@@ -178,6 +192,14 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
     };
   } finally {
     clearTimeout(timer);
+    const end = Date.now();
+    const timing = [
+      '总计 ' + (end-started) + ' ms',
+      '窗口及页面加载 ' + ((loadedAt || end)-started) + ' ms',
+      loadedAt && '延迟及准备 ' + ((scriptAt || end)-loadedAt) + ' ms',
+      scriptAt && '脚本及读取 ' + (end-scriptAt) + ' ms',
+    ].filter(Boolean).join(' · ');
+    await finishTraffic?.(failure, timing, !options.html && (!javaScript || javaScript===readHtml) ? body : undefined);
     if (window && !window.isDestroyed()) window.destroy();
   }
 }

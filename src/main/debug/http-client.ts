@@ -1,3 +1,9 @@
+import { resolveRoute } from './source-proxy';
+import { HttpProxyAgent } from 'http-proxy-agent';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { SocksProxyAgent } from 'socks-proxy-agent';
+import {withPeer} from './http-peer';
+import {begin, fields} from './traffic';
 /**
  * HTTP 请求客户端
  * 用于书源调试的网络请求
@@ -156,51 +162,6 @@ function filterHeaders(headers: Record<string, string>): Record<string, string> 
 }
 
 /**
- * 解析代理字符串
- * 支持格式:
- * - http://host:port
- * - https://host:port
- * - socks5://host:port
- * - socks5://host:port@user@pass
- */
-function parseProxy(proxyStr: string): AxiosRequestConfig['proxy'] | null {
-  if (!proxyStr) return null;
-  
-  try {
-    // 解析代理 URL
-    // 格式: protocol://host:port 或 protocol://host:port@user@pass
-    const match = proxyStr.match(/^(https?|socks[45]?):\/\/([^:@]+):(\d+)(?:@([^@]+)@(.+))?$/i);
-    if (!match) {
-      console.warn('[HTTP] 无效的代理格式:', proxyStr);
-      return null;
-    }
-    
-    const [, protocol, host, port, username, password] = match;
-    
-    // axios 原生只支持 http/https 代理
-    // socks 代理需要额外的库支持 (如 socks-proxy-agent)
-    if (protocol.toLowerCase().startsWith('socks')) {
-      console.warn('[HTTP] SOCKS 代理需要额外配置，当前使用 HTTP 代理模式');
-    }
-    
-    const proxyConfig: AxiosRequestConfig['proxy'] = {
-      host,
-      port: parseInt(port, 10),
-      protocol: protocol.toLowerCase().startsWith('socks') ? 'http' : protocol.toLowerCase(),
-    };
-    
-    if (username && password) {
-      proxyConfig.auth = { username, password };
-    }
-    
-    return proxyConfig;
-  } catch (e) {
-    console.warn('[HTTP] 解析代理失败:', e);
-    return null;
-  }
-}
-
-/**
  * 解析请求头字符串
  */
 export function parseHeaders(headerStr: string): Record<string, string> {
@@ -239,6 +200,7 @@ export async function httpRequest(
   options: RequestOptions
 ): Promise<RequestResult> {
   const startTime = Date.now();
+  let flow: ReturnType<typeof begin> | undefined;
 
   try {
     const client = createClient(options.timeout || 30000);
@@ -249,7 +211,12 @@ export async function httpRequest(
     // 构建请求配置
     const redirectCodes: number[] = [];
     const config: AxiosRequestConfig = {
-      beforeRedirect: (_, response) => { redirectCodes.push(response.statusCode); },
+      beforeRedirect: (next, response) => {
+        redirectCodes.push(response.statusCode);
+        flow?.finish({status: response.statusCode, response: fields(response.headers), note: '重定向'});
+        flow = begin('阅读', 'HTTP', next.method, next.href, next.headers, next.method === config.method ? config.data : undefined);
+        flow.update({ proxy: proxy || '直连' });
+      },
       url: options.url,
       method: options.method || 'GET',
       headers: {
@@ -258,12 +225,13 @@ export async function httpRequest(
       },
     };
 
-    // 处理代理设置
-    if (options.proxy) {
-      const proxyConfig = parseProxy(options.proxy);
-      if (proxyConfig) {
-        config.proxy = proxyConfig;
-      }
+    const proxy = await resolveRoute(options.url);
+    config.proxy = false;
+    if (proxy.startsWith('socks5:')) {
+      config.httpAgent = config.httpsAgent = new SocksProxyAgent(proxy.replace('socks5:', 'socks5h:'));
+    } else if (proxy) {
+      config.httpAgent = new HttpProxyAgent(proxy);
+      config.httpsAgent = new HttpsProxyAgent(proxy);
     }
 
     // 处理请求体
@@ -279,7 +247,9 @@ export async function httpRequest(
     }
 
     // 发送请求
-    const response: AxiosResponse<Buffer> = await client.request(config);
+    flow = begin('阅读', 'HTTP', config.method!, options.url, config.headers, config.data);
+    flow.update({ proxy: proxy || '直连' });
+    const response: AxiosResponse<Buffer> = await withPeer(() => flow?.update, () => client.request<Buffer>(config));
 
     const responseTime = Date.now() - startTime;
 
@@ -298,6 +268,9 @@ export async function httpRequest(
       }
     }
 
+    const req = response.request;
+    flow.finish({status: response.status, response: fields(response.headers), body, size: response.data.length,
+      request: fields(req?.getHeaders?.() || config.headers), protocol: req?.res?.httpVersion && 'HTTP/' + req.res.httpVersion});
     const success = response.status >= 200 && response.status < 400;
     return {
       success,
@@ -311,6 +284,7 @@ export async function httpRequest(
       finalUrl: response.request?.res?.responseUrl || options.url,
     };
   } catch (error: any) {
+    flow?.finish({error: error.message || String(error)});
     return {
       success: false,
       error: error.message || String(error),

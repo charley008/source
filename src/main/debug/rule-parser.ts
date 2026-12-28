@@ -1,3 +1,5 @@
+import {begin,fields} from './traffic';
+import {execFileSync} from 'node:child_process';
 /**
  * 规则解析器
  * 参考 Legado 实现，支持 CSS选择器、XPath、JSONPath、正则表达式、JavaScript
@@ -16,7 +18,7 @@ import { CacheManager } from './cache-manager';
 import { CookieStore } from './cookie-manager';
 
 // HTTP 请求缓存 (用于 JS 中的同步请求模拟)
-const httpRequestCache = new Map<string, { body: string; headers: Record<string, string> }>();
+const httpRequestCache = new Map<string, { body: string; code:number; headers: Record<string, string> }>();
 
 /**
  * 修复 Legado 风格的 JSONPath
@@ -57,47 +59,33 @@ export function syncHttpRequest(
   const cacheKey = `${method}:${url}:${body || ''}`;
   if (httpRequestCache.has(cacheKey)) {
     const cached = httpRequestCache.get(cacheKey)!;
-    return { body: cached.body, headers: cached.headers, url, code: 200 };
+    return { body: cached.body, headers: cached.headers, url, code: cached.code };
   }
 
+  const sent = { ...headers };
+  if (!sent['User-Agent'] && !sent['user-agent']) {
+    sent['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+  }
+  const flow = begin('阅读脚本', 'HTTP', method, url, sent, body);
   try {
-    // 使用 child_process 执行同步请求
-    const { execSync } = require('child_process');
-    
-    // 构建 curl 命令
-    let curlCmd = `curl -s -L --max-time ${Math.floor(timeout / 1000)}`;
-    curlCmd += ` -X ${method}`;
-    
-    // 添加请求头
-    for (const [key, value] of Object.entries(headers)) {
-      curlCmd += ` -H "${key}: ${value}"`;
-    }
-    
-    // 添加默认 User-Agent
-    if (!headers['User-Agent'] && !headers['user-agent']) {
-      curlCmd += ` -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"`;
-    }
-    
-    // 添加请求体
-    if (body) {
-      curlCmd += ` -d "${body.replace(/"/g, '\\"')}"`;
-    }
-    
-    curlCmd += ` "${url}"`;
-    
-    const result = execSync(curlCmd, {
-      encoding: 'utf8',
-      timeout,
-      maxBuffer: 10 * 1024 * 1024, // 10MB
+    const args = ['-sS', '-L', '--max-time', String(Math.floor(timeout / 1000)), '-X', method];
+    for (const [key, value] of Object.entries(sent)) args.push('-H', key + ': ' + value);
+    if (body) args.push('--data-binary', '@-');
+    const marker = crypto.randomUUID();
+    args.push('--write-out', marker + '%{http_code} %{http_version} %{remote_ip} %{remote_port} %{size_download} %{header_json}', '--url', url);
+    const result = execFileSync('curl', args, {
+      input: body || '', encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 10 * 1024 * 1024,
     });
-
-    const response = { body: result, headers: {}, url, code: 200 };
-    
-    // 缓存结果
-    httpRequestCache.set(cacheKey, { body: result, headers: {} });
-    
-    return response;
+    const split = result.lastIndexOf(marker);
+    const text = split < 0 ? result : result.slice(0, split);
+    const [code, protocol, ip, port, bytes, ...json] = result.slice(split + marker.length).split(' ');
+    let response = {};
+    try { response = fields(JSON.parse(json.join(' '))); } catch { /* Older curl versions lack header_json. */ }
+    flow.finish({status:Number(code)||undefined,protocol:'HTTP/'+protocol,ip,port:Number(port),size:Number(bytes),response,body:text});
+    httpRequestCache.set(cacheKey, {body:text, headers:response, code:Number(code)||200});
+    return {body:text, headers:response, url, code:Number(code)||200};
   } catch (error: any) {
+    flow.finish({error:String(error.stderr || error.message)});
     console.error('[HTTP] Request failed:', error.message);
     return { body: '', headers: {}, url, code: 0 };
   }
@@ -118,6 +106,7 @@ export function asyncHttpRequest(
   return new Promise((resolve) => {
     const { method = 'GET', headers = {}, body, timeout = 30000 } = options;
 
+    const flow = begin('阅读脚本', 'HTTP', method, url, headers, body);
     try {
       const urlObj = new URL(url);
       const isHttps = urlObj.protocol === 'https:';
@@ -148,6 +137,7 @@ export function asyncHttpRequest(
               responseHeaders[key] = value.join(', ');
             }
           }
+          flow.finish({status:res.statusCode, response:fields(res.headers), request:fields(req.getHeaders()), body:data, size:Buffer.byteLength(data), protocol:'HTTP/'+res.httpVersion,ip:res.socket?.remoteAddress});
           resolve({
             body: data,
             headers: responseHeaders,
@@ -158,11 +148,13 @@ export function asyncHttpRequest(
       });
 
       req.on('error', (error) => {
+        flow.finish({error:error.message});
         console.error('[HTTP] Request error:', error.message);
         resolve({ body: '', headers: {}, url, code: 0 });
       });
 
       req.on('timeout', () => {
+        flow.finish({error:'请求超时'});
         req.destroy();
         resolve({ body: '', headers: {}, url, code: 0 });
       });
@@ -172,6 +164,7 @@ export function asyncHttpRequest(
       }
       req.end();
     } catch (error: any) {
+      flow.finish({error:error.message});
       console.error('[HTTP] Request failed:', error.message);
       resolve({ body: '', headers: {}, url, code: 0 });
     }

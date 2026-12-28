@@ -1,3 +1,5 @@
+import { configureProxy, resolveRoute } from '../source-proxy';
+import {observeWebView, sendTraffic} from '../traffic';
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
@@ -23,12 +25,7 @@ async function render({
   const ses = session.fromPartition('xiangse-' + generation + '-' + id, {
     cache: false,
   });
-  const proxy = process.env.https_proxy || process.env.HTTPS_PROXY;
-  if (proxy)
-    await ses.setProxy({
-      proxyRules: proxy,
-      proxyBypassRules: 'localhost,127.0.0.1',
-    });
+  await configureProxy(ses);
   if (version !== generation) throw Error('用户取消');
   ses.setPermissionRequestHandler((_w, _p, allow) => allow(false));
   ses.setPermissionCheckHandler(() => false);
@@ -62,7 +59,14 @@ async function render({
   wc.on('did-navigate', (_e, _url, code) => {
     status = code;
   });
+  let finishTraffic: ReturnType<typeof observeWebView> | undefined;
   try {
+    try {
+      await wc.loadURL('about:blank');
+      wc.debugger.attach('1.3');
+      await wc.debugger.sendCommand('Network.enable');
+      finishTraffic = observeWebView(wc.debugger, '香色 WebView', undefined, ses);
+    } catch { /* Debug capture is optional. */ }
     await win.loadURL(url);
     await new Promise((resolve) => setTimeout(resolve, delay * 1000));
     const raw = await wc.executeJavaScriptInIsolatedWorld(101, [
@@ -72,6 +76,7 @@ async function render({
       throw Error('WebView 响应为空或过大');
     return { raw, status, final: wc.getURL() };
   } finally {
+    await finishTraffic?.();
     if (!win.isDestroyed()) win.destroy();
     if (view === win) view = undefined;
   }
@@ -119,7 +124,11 @@ ipcMain.handle('xs:page', (_e, task: Task, previous: Page[]) => {
       end(Error('执行环境已退出'));
     });
     w.on('message', async (msg) => {
-      if (msg.cookies) {
+      if (msg.traffic) return sendTraffic(msg.traffic);
+      if (msg.route) {
+        try { w.postMessage({route:await resolveRoute(msg.route)}) }
+        catch(e){ w.postMessage({error:String(e)}) }
+      } else if (msg.cookies) {
         try {
           const { id, url } = msg.cookies;
           const cookies = await session

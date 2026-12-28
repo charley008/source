@@ -54,6 +54,11 @@ const xsApi={
 contextBridge.exposeInMainWorld('xsApi',xsApi)
 export type XSApi=typeof xsApi
 const debugApiHandler = {
+  onTraffic(callback: (data: import('../shared/traffic').Update) => void) {
+    const receive = (_event: IpcRendererEvent, data: import('../shared/traffic').Update) => callback(data);
+    ipcRenderer.on('debug:traffic', receive);
+    return () => { ipcRenderer.removeListener('debug:traffic', receive); };
+  },
   /**
    * 搜索测试
    */

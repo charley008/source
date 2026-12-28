@@ -1,3 +1,4 @@
+import {setTrafficSink} from './debug/traffic';
 /* eslint global-require: off, no-console: off, promise/always-return: off */
 
 /**
@@ -587,6 +588,10 @@ ipcMain.handle('app:quitAndInstall', () => {
 /**
  * 获取应用版本
  */
+import { getProxy, saveProxy } from './debug/source-proxy';
+ipcMain.handle('proxy:get', () => getProxy());
+ipcMain.handle('proxy:set', (_, value) => saveProxy(value));
+
 ipcMain.handle('app:getVersion', () => {
   // 打包后使用 app.getVersion()，开发模式下从 package.json 读取
   if (app.isPackaged) {
@@ -829,6 +834,9 @@ const createWindow = async () => {
     },
   });
 
+  setTrafficSink(event => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('debug:traffic', event);
+  });
   mainWindow.loadURL(resolveHtmlPath('index.html'));
 
   mainWindow.on('ready-to-show', () => {

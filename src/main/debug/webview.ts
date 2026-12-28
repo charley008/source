@@ -1,3 +1,5 @@
+import {sendTraffic,setTrafficSink} from './traffic';
+import type {Update} from '../../shared/traffic';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +18,20 @@ export async function runWebViewHelper() {
   app.on('window-all-closed', () => {});
   try {
     const request: ScriptRequest = JSON.parse(readFileSync(0, 'utf8'));
+    const traffic: Update[] = [];
+    let remaining = 8_000_000;
+    setTrafficSink(event => {
+      const bytes = Buffer.byteLength(JSON.stringify(event));
+      if(bytes > remaining) {
+        if (event.body !== undefined && remaining > 256) {
+          traffic.push({id:event.id, note:'脚本子进程的网络记录超出缓冲区'});
+          remaining -= 256;
+        }
+        return;
+      }
+      remaining -= bytes;
+      traffic.push(event);
+    });
     const result = await renderElectronWebView({
       sourceKey: 'script',
       url: request.url || 'about:blank',
@@ -25,7 +41,7 @@ export async function runWebViewHelper() {
       delayTime: 500,
       timeout: 30000,
     });
-    writeFileSync(1, JSON.stringify({ success: result.success, body: result.body, error: result.error }));
+    writeFileSync(1, JSON.stringify({ traffic, success: result.success, body: result.body, error: result.error }));
     app.exit(0);
   } catch {
     app.exit(1);
@@ -51,12 +67,13 @@ export function webViewSyncCached(
     encoding: 'utf8',
     windowsHide: true,
     timeout: 50000,
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: 24 * 1024 * 1024,
     env: { ...process.env, SOURCE_WEBVIEW_HELPER: '1' },
   });
   if (child.error) throw child.error;
   if (child.status !== 0) throw new Error('Electron WebView 子进程加载失败');
   const result = JSON.parse(child.stdout);
+  for (const event of result.traffic || []) sendTraffic(event);
   if (!result.success) throw new Error(result.error || 'WebView 未返回内容');
   const body = result.body || '';
   if (cache.size >= 16) cache.delete(cache.keys().next().value!);
