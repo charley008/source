@@ -216,19 +216,18 @@ export class SourceDebugger {
     webJs?: string | null;
     webViewDelayTime?: number;
   }): Promise<RequestResult> {
-    const { webView } = require('./webview') as typeof import('./webview');
+    const { renderElectronWebView } = require('./electron-webview') as typeof import('./electron-webview');
     const delay = options.webViewDelayTime;
     const delayTime = typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
       ? Math.min(delay, 60000) : 2000;
-    this.log('info', 'request', 'WebView 等待 ' + delayTime + 'ms，' + (options.webJs ? '执行书源 webJs' : '读取页面'));
-    return this.webViewResponse(await webView({
-      url, headers, delayTime, javaScript: options.webJs || undefined,
-      isMobile: this.isMobileSource(),
+    this.log('info', 'request', 'Electron WebView 等待 ' + delayTime + 'ms，' + (options.webJs ? '执行书源 webJs' : '读取页面'));
+    return this.webViewResponse(await renderElectronWebView({
+      url, sourceKey: this.source.bookSourceUrl, headers, delayTime, javaScript: options.webJs || undefined,
       trace: message => this.log('info', 'request', message),
     }));
   }
 
-  private webViewResponse(result: import('./webview').WebViewResult): RequestResult {
+  private webViewResponse(result: import('./electron-webview').WebViewResult): RequestResult {
     const denied = /<body[^>]*>\s*Access denied\.?\s*<\/body>/i.test(result.body || '');
     const challenge = result.headers?.['x-challenge'];
     const error = denied ? 'HTTP ' + (result.statusCode ?? '未知') +
@@ -331,14 +330,6 @@ export class SourceDebugger {
     } catch {
       return this.source.bookSourceUrl;
     }
-  }
-
-  /**
-   * 判断是否为移动端书源
-   * 根据 URL 中是否包含 m. / wap. / mobile. 来判断
-   */
-  private isMobileSource(): boolean {
-    return /^https?:\/\/(m\.|wap\.|mobile\.)/i.test(this.source.bookSourceUrl || '');
   }
 
   /**

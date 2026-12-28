@@ -7,7 +7,6 @@
 import * as vm from 'vm';
 import * as crypto from 'crypto';
 import { syncHttpRequest } from './rule-parser';
-import { webView as puppeteerWebView } from './webview';
 import { CacheManager } from './cache-manager';
 import { CookieStore } from './cookie-manager';
 
@@ -999,11 +998,8 @@ export class AnalyzeUrl {
         getCookie: (tag: string, key?: string) => cookie.getCookie(tag, key),
 
         // ==================== WebView ====================
-        // 使用 Puppeteer 实现 WebView 功能
         webView: (html: string | null, url: string | null, js: string | null) => {
-          console.log('[JS] java.webView() 使用 Puppeteer 执行');
           try {
-            // 使用同步方式调用 Puppeteer
             const { webViewSyncCached } = require('./webview');
             const result = webViewSyncCached(html, url, js, self.source?.getHeaderMap?.());
             return result;
@@ -1021,7 +1017,6 @@ export class AnalyzeUrl {
           }
         },
         webViewGetSource: (html: string | null, url: string | null, js: string | null, sourceRegex: string) => {
-          console.log('[JS] java.webViewGetSource() 使用 Puppeteer 执行');
           try {
             const { webViewSyncCached } = require('./webview');
             // 对于资源嗅探，暂时使用普通 webView
@@ -1032,7 +1027,6 @@ export class AnalyzeUrl {
           }
         },
         webViewGetOverrideUrl: (html: string | null, url: string | null, js: string | null, overrideUrlRegex: string) => {
-          console.log('[JS] java.webViewGetOverrideUrl() 使用 Puppeteer 执行');
           try {
             const { webViewSyncCached } = require('./webview');
             return webViewSyncCached(html, url, js);
@@ -1046,7 +1040,6 @@ export class AnalyzeUrl {
           // 在 Node.js 环境中无法打开浏览器，只记录日志
         },
         startBrowserAwait: (url: string, title: string, refetch?: boolean) => {
-          console.log('[JS] java.startBrowserAwait() 使用 Puppeteer 执行');
           try {
             const { webViewSyncCached } = require('./webview');
             const body = webViewSyncCached(null, url, null);

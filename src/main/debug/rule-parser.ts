@@ -1965,7 +1965,6 @@ function executeJs(
         },
         // ==================== WebView ====================
         webView: (html: string | null, url: string | null, js: string | null) => {
-          console.log('[JS] java.webView() 使用 Puppeteer 执行');
           try {
             const { webViewSyncCached } = require('./webview');
             return webViewSyncCached(html, url, js);
@@ -1982,7 +1981,6 @@ function executeJs(
           }
         },
         webViewGetSource: (html: string | null, url: string | null, js: string | null, sourceRegex: string) => {
-          console.log('[JS] java.webViewGetSource() 使用 Puppeteer 执行');
           try {
             const { webViewSyncCached } = require('./webview');
             return webViewSyncCached(html, url, js);
@@ -1992,7 +1990,6 @@ function executeJs(
           }
         },
         webViewGetOverrideUrl: (html: string | null, url: string | null, js: string | null, overrideUrlRegex: string) => {
-          console.log('[JS] java.webViewGetOverrideUrl() 使用 Puppeteer 执行');
           try {
             const { webViewSyncCached } = require('./webview');
             return webViewSyncCached(html, url, js);
@@ -2005,7 +2002,6 @@ function executeJs(
           console.log('[JS] java.startBrowser() - 打开浏览器:', url);
         },
         startBrowserAwait: (url: string, title: string, refetch?: boolean) => {
-          console.log('[JS] java.startBrowserAwait() 使用 Puppeteer 执行');
           try {
             const { webViewSyncCached } = require('./webview');
             const body = webViewSyncCached(null, url, null);

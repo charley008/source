@@ -165,7 +165,7 @@ src/
 │   │   └── cookie-manager.ts     # Cookie 管理
 │   ├── ai/              # AI 服务集成
 │   └── services/        # 服务层
-│       └── puppeteer-service.ts  # Puppeteer 浏览器服务
+│       └── page-extraction.ts  # Electron 网页提取服务
 ├── renderer/            # React 渲染进程
 │   ├── components/      # UI 组件
 │   ├── stores/          # 状态管理

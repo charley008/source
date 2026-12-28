@@ -261,10 +261,10 @@ const aiApiHandler = {
   },
 
   /**
-   * 使用 Puppeteer 提取网页内容
+   * 使用 Electron 提取网页内容
    */
   extractPage: (url: string) => {
-    return ipcRenderer.invoke('puppeteer:extract', url);
+    return ipcRenderer.invoke('webview:extract', url);
   },
 };
 

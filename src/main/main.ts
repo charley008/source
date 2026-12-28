@@ -710,17 +710,17 @@ ipcMain.handle('ai:generateRuleStepByStep', async (_event, pageContent: any) => 
 });
 
 /**
- * Puppeteer 网页抓取
+ * Electron 网页抓取
  */
-ipcMain.handle('puppeteer:extract', async (_event, url: string) => {
+ipcMain.handle('webview:extract', async (_event, url: string) => {
   try {
-    const { getPuppeteerService } = require('./services/puppeteer-service');
-    const service = getPuppeteerService();
+    const { PageExtractionService } = require('./services/page-extraction');
+    const service = new PageExtractionService();
     const content = await service.extractPageContent(url);
     const simplified = service.simplifyContent(content);
     return { success: true, content: simplified };
   } catch (error: any) {
-    console.error('Puppeteer 抓取失败:', error);
+    console.error('Electron 网页抓取失败:', error);
     return { success: false, error: error.message };
   }
 });
@@ -811,9 +811,10 @@ const createWindow = async () => {
 /**
  * 单实例锁定 - 确保只能打开一个应用窗口
  */
-const gotTheLock = app.requestSingleInstanceLock();
-
-if (!gotTheLock) {
+if (process.env.SOURCE_WEBVIEW_HELPER === '1') {
+  const { runWebViewHelper } = require('./debug/webview');
+  app.whenReady().then(runWebViewHelper).catch(() => app.exit(1));
+} else if (!app.requestSingleInstanceLock()) {
   // 如果获取不到锁，说明已经有一个实例在运行，直接退出
   app.quit();
 } else {
