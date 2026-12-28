@@ -1,3 +1,5 @@
+import {useBookSourceStore} from '../stores/bookSourceStore';
+import {NetworkPanel} from './NetworkPanel';
 import { useDebuggerLayout, type DebuggerLayout } from './useDebuggerLayout';
 import { useState, useEffect } from 'react';
 import { Box } from '@mantine/core';
@@ -27,6 +29,10 @@ export function MainLayout() {
   );
 }
 function LegacyLayout({ layout }: { layout: DebuggerLayout }) {
+  const url = useBookSourceStore(state => {
+    try { return JSON.parse(state.sourceCode).bookSourceUrl || ''; }
+    catch { return ''; }
+  });
   return (
     <Box
       h="100vh"
@@ -75,7 +81,7 @@ function LegacyLayout({ layout }: { layout: DebuggerLayout }) {
 
           {/* 底部控制台：调试日志 */}
           <Allotment.Pane {...layout.console}>
-            <DebugConsole />
+            <NetworkPanel sourceUrl={url}><DebugConsole /></NetworkPanel>
           </Allotment.Pane>
         </Allotment>
       </Box>

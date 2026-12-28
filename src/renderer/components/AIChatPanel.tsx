@@ -219,6 +219,16 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
     },
   ]);
   const [input, setInput] = useState('');
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const append = (event: Event) => {
+      const text = (event as CustomEvent<string>).detail;
+      setInput(old => [old, text].filter(Boolean).join('\n\n'));
+      requestAnimationFrame(() => inputRef.current?.focus());
+    };
+    window.addEventListener('traffic-to-assistant', append);
+    return () => window.removeEventListener('traffic-to-assistant', append);
+  }, []);
   const [isLoading, setIsLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [hasApiKey, setHasApiKey] = useState(false);
@@ -646,6 +656,7 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
       >
         <Paper p="sm" radius="lg" withBorder>
           <Textarea
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.currentTarget.value)}
             onKeyDown={handleKeyDown}

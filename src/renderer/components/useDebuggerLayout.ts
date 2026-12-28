@@ -7,6 +7,11 @@ export function useDebuggerLayout() {
   const [right, showRight] = useState(true);
   const [bottom, showBottom] = useState(true);
   const [ai, showAI] = useState(true);
+  useEffect(() => {
+    const reveal = () => showAI(true);
+    window.addEventListener('traffic-to-assistant', reveal);
+    return () => window.removeEventListener('traffic-to-assistant', reveal);
+  }, []);
   const width = document.documentElement.clientWidth;
   const side = useRef(210);
   const chat = useRef(Math.max(240, Math.round(width * 0.161)));

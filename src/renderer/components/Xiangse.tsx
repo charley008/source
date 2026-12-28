@@ -1,3 +1,4 @@
+import {NetworkPanel} from './NetworkPanel';
 import { JsonEditor, type JsonEditorHandle } from './JsonEditor';
 import { XSFormat } from './XSVisual';
 import { XSEditorBar, XSFields } from './XSFields';
@@ -313,7 +314,7 @@ export function Xiangse({
     return () => window.removeEventListener('keydown', shortcut);
   });
   function remove(doc: Doc, alias: string) {
-    if (!doc || !confirm('从本机删除「' + alias + '」？')) return;
+    if (!doc || !confirm('确定关闭「' + alias + '」？关闭后会移除本机副本，原文件不受影响。')) return;
     if (doc.ids[alias] === selected && !safe()) return;
     const copy = { ...doc, ids: { ...doc.ids }, data: { ...doc.data } };
     copy.files = { ...doc.files };
@@ -480,7 +481,7 @@ export function Xiangse({
             </Allotment>
           </Allotment.Pane>
           <Allotment.Pane {...layout.console}>
-            <div style={{ height: '100%' }} ref={mountConsole} />
+            <NetworkPanel sourceUrl={String(updated?.data[name]?.sourceUrl || doc?.data[alias]?.sourceUrl || "")}><div style={{ height: '100%' }} ref={mountConsole} /></NetworkPanel>
           </Allotment.Pane>
         </Allotment>
       </div>
