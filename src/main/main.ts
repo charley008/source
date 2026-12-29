@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {setTrafficSink} from './debug/traffic';
 /* eslint global-require: off, no-console: off, promise/always-return: off */
 
@@ -492,7 +493,14 @@ ipcMain.handle('file:saveSource', async (_event, filePath: string, content: stri
       content = JSON.stringify(Array.isArray(data) ? rows : rows[0], null, 2);
       if (disk.startsWith('\uFEFF')) content = '\uFEFF' + content;
     }
-    fs.writeFileSync(filePath, /\.xbs$/i.test(filePath)?encode(content):content);
+    const temporary = path.join(path.dirname(filePath), '.' + randomUUID() + '.tmp');
+    const payload = /\.xbs$/i.test(filePath) ? encode(content) : content;
+    try {
+      fs.writeFileSync(temporary, payload, { flag: 'wx', flush: true });
+      fs.renameSync(temporary, filePath);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
     return { success: true };
   } catch (error: any) {
     return {
