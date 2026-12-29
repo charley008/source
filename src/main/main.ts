@@ -47,6 +47,7 @@ import {
   removeLoginHeader,
 } from './debug';
 import { getAIService, ChatMessage } from './ai/ai-service';
+import { registerSourceRecorder } from './sourceRecorder';
 
 class AppUpdater {
   constructor() {
@@ -143,6 +144,7 @@ class AppUpdater {
 }
 
 let mainWindow: BrowserWindow | null = null;
+registerSourceRecorder(() => mainWindow);
 
 ipcMain.handle('editor:menu', (event, flags) => {
   const win = mainWindow;
