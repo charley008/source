@@ -7,6 +7,7 @@ import { accessIssue } from '../../shared/accessIssue';
 import { sourceCookies } from './source-cookies';
 import { httpRequest, parseHeaders, RequestResult } from './http-client';
 import {
+  executeJs,
   parseRule,
   parseList,
   parseFromElement,
@@ -81,6 +82,10 @@ interface BookInfoRule {
 }
 
 interface TocRule {
+  isVip?: string;
+  isPay?: string;
+  preUpdateJs?: string;
+  formatJs?: string;
   chapterList?: string;
   chapterName?: string;
   chapterUrl?: string;
@@ -141,6 +146,8 @@ export interface ParsedChapter {
   name?: string;
   url?: string;
   isVolume?: boolean;
+  isVip?: boolean;
+  isPay?: boolean;
   updateTime?: string;
 }
 
@@ -1235,7 +1242,38 @@ export class SourceDebugger {
    * data URL 格式: data:;base64,xxx - 解码后的数据直接作为响应体供规则解析
    */
   async debugToc(tocUrl: string): Promise<DebugResult> {
-    return this.collectPages(tocUrl, '目录', url => this.tocPage(url));
+    const rules = this.source.ruleToc;
+    const book = { ...this.variables._book, tocUrl };
+    const variables = { ...this.variables, _book: book, _jsLib: this.source.jsLib, _jsResult: undefined };
+    let stage = 'preUpdateJs';
+    try {
+      if (rules?.preUpdateJs?.trim()) {
+        const result = executeJs(rules.preUpdateJs, {
+          result: tocUrl, src: tocUrl, baseUrl: tocUrl, variables,
+        });
+        const target = book.tocUrl !== tocUrl ? book.tocUrl : result;
+        if (typeof target === 'string' && target.trim()) {
+          tocUrl = new URL(target, tocUrl).href;
+        }
+      }
+      const response = await this.collectPages(tocUrl, '目录', url => this.tocPage(url));
+      const format = rules?.formatJs;
+      if (response.success && format?.trim() && Array.isArray(response.parsedItems)) {
+        stage = 'formatJs';
+        const chapters = response.parsedItems as ParsedChapter[];
+        chapters.forEach((chapter, index) => {
+          const title = chapter.name || '';
+          const result = executeJs(format, {
+            result: title, src: title, baseUrl: tocUrl,
+            variables: { ...variables, _chapter: { ...chapter, title, index } },
+          });
+          if (typeof result === 'string') chapter.name = result;
+        });
+      }
+      return response;
+    } catch (error) {
+      return { success: false, logs: this.logs, error: stage + ' 执行失败：' + String(error) };
+    }
   }
 
   private async collectPages(
@@ -1487,14 +1525,18 @@ export class SourceDebugger {
         }
 
         // 是否卷
-        if (ruleToc.isVolume) {
+        for (const field of ['isVolume', 'isVip', 'isPay', 'updateTime'] as const) {
+          const rule = ruleToc[field];
+          if (!rule) continue;
           const result = parseFromElement(
-            element as cheerio.Cheerio<any>,
-            ruleToc.isVolume,
-            pageUrl
+            element as cheerio.Cheerio<any>, rule, pageUrl, this.variables,
           );
-          this.checkField('isVolume', result);
-          chapter.isVolume = result.success && !!result.data;
+          this.checkField(field, result);
+          if (!result.success || result.matchCount === 0) continue;
+          const raw = Array.isArray(result.data) ? result.data[0] : result.data;
+          const value = String(raw ?? '').trim();
+          if (field === 'updateTime') chapter.updateTime = value;
+          else chapter[field] = !/^(?:|0|false|null|undefined)$/i.test(value);
         }
 
         if (chapter.name || chapter.url) {

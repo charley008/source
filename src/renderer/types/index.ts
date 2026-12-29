@@ -210,6 +210,9 @@ export interface BookItem {
 
 // 章节信息接口
 export interface ChapterItem {
+  isVip?: boolean;
+  isPay?: boolean;
+  updateTime?: string;
   name: string;
   url: string;
 }
