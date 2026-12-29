@@ -1,3 +1,5 @@
+import { rememberCookies } from './source-cookies';
+import type { CookieJar } from 'tough-cookie';
 import { accessIssue } from '../../shared/accessIssue';
 import { resolveRoute } from './source-proxy';
 import { HttpProxyAgent } from 'http-proxy-agent';
@@ -13,6 +15,7 @@ import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import * as iconv from 'iconv-lite';
 
 export interface RequestOptions {
+  jar?: CookieJar;
   url: string;
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
@@ -209,11 +212,30 @@ export async function httpRequest(
     // 过滤无效的请求头
     const filteredHeaders = options.headers ? filterHeaders(options.headers) : {};
 
+    let currentUrl = options.url;
+    const { jar } = options;
+    let explicitCookie = Object.keys(filteredHeaders).find(k => k.toLowerCase() === 'cookie');
+    if (jar && !explicitCookie) {
+      const cookie = jar.getCookieStringSync(currentUrl);
+      if (cookie) filteredHeaders.Cookie = cookie;
+    }
+
     // 构建请求配置
     const redirectCodes: number[] = [];
     const config: AxiosRequestConfig = {
       beforeRedirect: (next, response) => {
         redirectCodes.push(response.statusCode);
+        rememberCookies(jar, currentUrl, response.headers['set-cookie']);
+        const sameOrigin = new URL(currentUrl).origin === new URL(next.href).origin;
+        currentUrl = next.href;
+        if (!sameOrigin) explicitCookie = undefined;
+        if (!sameOrigin || (jar && !explicitCookie)) {
+          for (const name of Object.keys(next.headers)) {
+            if (name.toLowerCase() === 'cookie') delete next.headers[name];
+          }
+          const cookie = jar?.getCookieStringSync(currentUrl);
+          if (cookie) next.headers.Cookie = cookie;
+        }
         flow?.finish({status: response.statusCode, response: fields(response.headers), note: '重定向'});
         flow = begin('阅读', 'HTTP', next.method, next.href, next.headers, next.method === config.method ? config.data : undefined);
         flow.update({ proxy: proxy || '直连' });
@@ -252,6 +274,7 @@ export async function httpRequest(
     flow.update({ proxy: proxy || '直连' });
     const response: AxiosResponse<Buffer> = await withPeer(() => flow?.update, () => client.request<Buffer>(config));
 
+    rememberCookies(jar, currentUrl, response.headers['set-cookie']);
     const responseTime = Date.now() - startTime;
 
     // 检测编码并解码
@@ -272,7 +295,7 @@ export async function httpRequest(
     const req = response.request;
     flow.finish({status: response.status, response: fields(response.headers), body, size: response.data.length,
       request: fields(req?.getHeaders?.() || config.headers), protocol: req?.res?.httpVersion && 'HTTP/' + req.res.httpVersion});
-    const issue = accessIssue(response.status, headers);
+    const issue = accessIssue(response.status, headers, body);
     const success = !issue && response.status >= 200 && response.status < 400;
     return {
       success,

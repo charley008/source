@@ -241,6 +241,8 @@ type FileOrigin = { path: string; index: number };
 let pathOrder: string[] = [];
 const unavailable = new Set<string>();
 // IDs stay outside the book source, so export and HTTP requests keep the original URL.
+// An opaque per-entry key avoids sending local paths to book-source scripts.
+const debugSessions = new WeakMap<AnySource, string>();
 const ids = new WeakMap<AnySource, string>();
 const pathKey = (path: string) => path.replace(/\\/g, '/').toLowerCase();
 export function sourceId(source: AnySource): string {
@@ -340,6 +342,8 @@ export const useBookSourceStore = create<BookSourceState>()(
       const index = sources.findIndex(s => sourceId(s) === state.activeSourceId);
       if (index < 0) return false;
       ids.set(parsed, state.activeSourceId);
+      const session = debugSessions.get(sources[index]);
+      if (session) debugSessions.set(parsed, session);
       sources[index] = parsed;
       set({ sources, isModified: false });
       return true;
@@ -400,6 +404,8 @@ export const useBookSourceStore = create<BookSourceState>()(
       if (!current) rememberPath(path);
       origins.delete(activeSourceId);
       const id = bindFile(source, path, current ? current.index : 0);
+      const session = debugSessions.get(original);
+      if (session) debugSessions.set(source, session);
       set(state => ({
         sources: state.sources.map(item => item === original ? source : item),
         ...(state.activeSourceId === activeSourceId ? {
@@ -584,6 +590,18 @@ export const useBookSourceStore = create<BookSourceState>()(
       const pageArgs: [number, number] | [] =
         (currentSource.__debugFormat || detectSourceFormat(currentSource)) === SourceFormat.Legado
           ? [page, limit] : [];
+
+      const entry = state.sources.find(s => sourceId(s) === state.activeSourceId);
+      if (entry && (currentSource.__debugFormat || detectSourceFormat(currentSource)) === SourceFormat.Legado) {
+        let key = debugSessions.get(entry);
+        if (!key) {
+          key = crypto.randomUUID();
+          debugSessions.set(entry, key);
+        }
+        currentSource.__debugSession = key;
+      } else {
+        delete currentSource.__debugSession;
+      }
 
       type DebugResult = {
         success: boolean;

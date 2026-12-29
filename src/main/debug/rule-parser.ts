@@ -757,7 +757,8 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
 
   // 如果选择器没有找到元素，回退到根元素的第一个子元素
   // 这处理了规则和 bookList 相同的情况
-  if (!explicitCss && elements.length === 0 && selectorParts.length > 0) {
+  // 链接选择器未匹配时必须返回空，否则末页会误取上一页或下一章。
+  if (!explicitCss && attr !== 'href' && elements.length === 0 && selectorParts.length > 0) {
     const body = $('body');
     if (body.length > 0) {
       const children = body.children();

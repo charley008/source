@@ -4,6 +4,7 @@ import { accessIssue } from '../../shared/accessIssue';
  * 核心调试引擎，执行书源规则并返回结果
  * 参考 Legado 实现，确保 100% 兼容
  */
+import { sourceCookies } from './source-cookies';
 import { httpRequest, parseHeaders, RequestResult } from './http-client';
 import {
   parseRule,
@@ -31,6 +32,8 @@ export interface BookSource {
   bookSourceUrl: string;
   bookSourceName: string;
   bookSourceType: number;
+  enabledCookieJar?: boolean;
+  __debugSession?: string;
   header?: string;
   loginUrl?: string;
   loginUi?: string;
@@ -113,12 +116,14 @@ export interface DebugResult {
   matchedCount?: number;
   parsedItems?: ParsedBook[] | ParsedChapter[] | string | string[];
   imageUrls?: string[];   // 图片书源的图片URL列表
+  nextTocUrl?: string;
   nextContentUrl?: string; // 正文下一页链接
   error?: string;
 }
 
 // 解析后的书籍
 export interface ParsedBook {
+  tocUrl?: string;
   name?: string;
   author?: string;
   intro?: string;
@@ -212,6 +217,14 @@ export class SourceDebugger {
   }
   private variables: Record<string, any> = {};
   private initialized: boolean = false;
+  private readonly sessionKey: string;
+
+  private request(options: Parameters<typeof httpRequest>[0]) {
+    return httpRequest({
+      ...options,
+      jar: this.source.enabledCookieJar === true ? sourceCookies(this.sessionKey) : undefined,
+    });
+  }
 
   private async renderUrl(url: string, headers: Record<string, string>, options: {
     webJs?: string | null;
@@ -231,7 +244,7 @@ export class SourceDebugger {
         const $ = require('cheerio').load(html);
         return !!$(selector).text().trim();
       } : undefined,
-      url, sourceKey: this.source.bookSourceUrl, headers, delayTime, javaScript: options.webJs || undefined,
+      url, sourceKey: this.sessionKey, headers, delayTime, javaScript: options.webJs || undefined,
       trace: message => this.log('info', 'request', message),
     }));
   }
@@ -247,7 +260,7 @@ export class SourceDebugger {
         : '未返回预期内容。')
       : !result.success ? result.error || 'WebView 加载失败'
       : !result.statusCode ? '未获取到 WebView 响应状态'
-      : accessIssue(result.statusCode, result.headers || {}) || (result.statusCode >= 400 ? 'HTTP ' + result.statusCode : undefined);
+      : accessIssue(result.statusCode, result.headers || {}, result.body) || (result.statusCode >= 400 ? 'HTTP ' + result.statusCode : undefined);
     return {
       success: !error,
       error,
@@ -261,7 +274,9 @@ export class SourceDebugger {
   }
 
   constructor(source: BookSource) {
-    this.source = source;
+    const { __debugSession, ...rules } = source;
+    this.sessionKey = JSON.stringify([source.bookSourceUrl, __debugSession || source.bookSourceName]);
+    this.source = rules;
     // 设置书源相关变量
     this.variables['_sourceUrl'] = source.bookSourceUrl;
     this.variables['_sourceName'] = source.bookSourceName;
@@ -660,7 +675,7 @@ export class SourceDebugger {
 
         requestResult = analyzeUrl.useWebView && method === 'GET'
           ? await this.renderUrl(searchUrl, headers, analyzeUrl)
-          : await httpRequest({ url: searchUrl, method, headers, body: body || undefined });
+          : await this.request({ url: searchUrl, method, headers, body: body || undefined });
 
         if (requestResult.redirectCodes?.length && requestResult.finalUrl) {
           const target = new URL(requestResult.finalUrl);
@@ -710,9 +725,10 @@ export class SourceDebugger {
         this.variables['_jsLib'] = this.source.jsLib;
       }
 
+      const pageUrl = requestResult?.finalUrl || (searchUrl.startsWith('data:') ? this.getBaseUrl() : searchUrl);
       const ctx: ParseContext = {
         body: responseBody,
-        baseUrl: this.getBaseUrl(),
+        baseUrl: pageUrl,
         variables: this.variables,
       };
 
@@ -767,7 +783,7 @@ export class SourceDebugger {
             const result = parseFromElement(
               element as cheerio.Cheerio<any>,
               rule,
-              this.getBaseUrl(),
+              pageUrl,
               variables
             );
             this.checkField(field, result);
@@ -799,7 +815,7 @@ export class SourceDebugger {
           const result = parseFromElement(
             element as cheerio.Cheerio<any>,
             bookUrlRule,
-            this.getBaseUrl(),
+            pageUrl,
             variables
           );
           this.checkField('bookUrl', result);
@@ -886,7 +902,7 @@ export class SourceDebugger {
       });
       url = request.getUrl();
       this.log('info', 'request', `请求发现页（第 ${page} 页）: ${url}`);
-      const requestResult = await httpRequest({
+      const requestResult = await this.request({
         url,
         method: request.getMethod(),
         body: request.getBody() || undefined,
@@ -940,9 +956,10 @@ export class SourceDebugger {
         this.variables['_jsLib'] = this.source.jsLib;
       }
 
+      const pageUrl = requestResult.finalUrl || url;
       const ctx: ParseContext = {
         body: responseBody,
-        baseUrl: this.getBaseUrl(),
+        baseUrl: pageUrl,
         variables: this.variables,
       };
 
@@ -987,7 +1004,7 @@ export class SourceDebugger {
             const result = parseFromElement(
               element as cheerio.Cheerio<any>,
               rule,
-              this.getBaseUrl(),
+              pageUrl,
               variables
             );
             this.checkField(field, result);
@@ -1093,7 +1110,7 @@ export class SourceDebugger {
         }
         
         if (!url.startsWith('http')) {
-          url = this.getBaseUrl() + (url.startsWith('/') ? '' : '/') + url;
+          url = resolveUrl(url, this.getBaseUrl());
         }
 
         this.log('info', 'request', `请求书籍详情: ${url}${useWebView ? ' (WebView)' : ''}`);
@@ -1101,7 +1118,7 @@ export class SourceDebugger {
         if (useWebView && method === 'GET') {
           requestResult = await this.renderUrl(url, { ...this.getHeaders(), ...customHeaders }, viewOptions);
         } else {
-          requestResult = await httpRequest({
+          requestResult = await this.request({
             url,
             method,
             headers: { ...this.getHeaders(), ...customHeaders },
@@ -1194,6 +1211,11 @@ export class SourceDebugger {
         }
       }
 
+      if (!ruleBookInfo.tocUrl?.trim() && this.source.ruleToc?.chapterList) {
+        book.tocUrl = bookUrl;
+        this.log('info', 'field', '未配置 tocUrl，使用详情页作为目录');
+      }
+
       return {
         success: true,
         logs: this.logs,
@@ -1212,6 +1234,64 @@ export class SourceDebugger {
    * data URL 格式: data:;base64,xxx - 解码后的数据直接作为响应体供规则解析
    */
   async debugToc(tocUrl: string): Promise<DebugResult> {
+    return this.collectPages(tocUrl, '目录', url => this.tocPage(url));
+  }
+
+  private async collectPages(
+    start: string, label: '目录' | '正文', read: (url: string) => Promise<DebugResult>,
+  ): Promise<DebugResult> {
+    const first = await read(start);
+    if (!first.success) return first;
+    const visited = new Set<string>();
+    const key = (url: string) => url.split('#')[0];
+    let current = first;
+    let url = start;
+    let count = 1;
+    const fail = (reason: string) => {
+      const error = label + '分页未完成，已读取 ' + count + ' 页，' + reason;
+      first.logs.push({ time: new Date().toLocaleTimeString(), level: 'error', category: 'error', message: error });
+      return { ...first, success: false, error };
+    };
+    while (true) {
+      const base = current.requestResult?.finalUrl || url;
+      visited.add(key(url));
+      visited.add(key(base));
+      const next = current.nextTocUrl || current.nextContentUrl;
+      if (!next) break;
+      if (count >= 100) return fail('达到 100 页上限');
+      try {
+        const target = new URL(next, base);
+        if (!/^https?:$/.test(target.protocol) || target.origin !== new URL(base).origin)
+          return fail('分页地址非同源或协议不支持');
+        target.hash = '';
+        url = target.href;
+      } catch {
+        return fail('分页地址无效');
+      }
+      if (visited.has(key(url))) return fail('检测到重复分页地址');
+      current = await read(url);
+      first.logs.push(...current.logs);
+      if (!current.success) return fail(current.error || '请求失败');
+      if (visited.has(key(current.requestResult?.finalUrl || url))) return fail('重定向至已读取页面');
+      const items = current.parsedItems;
+      if (!items?.length) return fail('下一页未匹配到内容');
+      if (typeof first.parsedItems === 'string' && typeof items === 'string') {
+        first.parsedItems += '\n' + items;
+      } else if (Array.isArray(first.parsedItems) && Array.isArray(items)) {
+        first.parsedItems = [...first.parsedItems, ...items] as DebugResult['parsedItems'];
+        if (first.imageUrls) first.imageUrls = first.parsedItems as string[];
+      } else return fail('分页结果类型不一致');
+      count++;
+    }
+    if (count > 1) {
+      first.nextContentUrl = undefined;
+      first.nextTocUrl = undefined;
+      first.logs.push({ time: new Date().toLocaleTimeString(), level: 'success', category: 'parse', message: label + '已合并 ' + count + ' 页' });
+    }
+    return first;
+  }
+
+  private async tocPage(tocUrl: string): Promise<DebugResult> {
     this.logs = [];
 
     try {
@@ -1283,7 +1363,7 @@ export class SourceDebugger {
         }
         
         if (!url.startsWith('http')) {
-          url = this.getBaseUrl() + (url.startsWith('/') ? '' : '/') + url;
+          url = resolveUrl(url, this.getBaseUrl());
         }
 
         this.log('info', 'request', `请求目录: ${url}${useWebView ? ' (WebView)' : ''}`);
@@ -1291,7 +1371,7 @@ export class SourceDebugger {
         if (useWebView && method === 'GET') {
           requestResult = await this.renderUrl(url, { ...this.getHeaders(), ...customHeaders }, viewOptions);
         } else {
-          requestResult = await httpRequest({
+          requestResult = await this.request({
             url,
             method,
             headers: { ...this.getHeaders(), ...customHeaders },
@@ -1329,9 +1409,10 @@ export class SourceDebugger {
         };
       }
 
+      const pageUrl = requestResult?.finalUrl || this.getBaseUrl();
       const ctx: ParseContext = {
         body,
-        baseUrl: this.getBaseUrl(),
+        baseUrl: pageUrl,
         variables: this.variables,
       };
 
@@ -1355,7 +1436,7 @@ export class SourceDebugger {
           const result = parseFromElement(
             element as cheerio.Cheerio<any>,
             ruleToc.chapterName,
-            this.getBaseUrl(),
+            pageUrl,
             this.variables  // 传递变量
           );
           this.checkField('chapterName', result);
@@ -1371,7 +1452,7 @@ export class SourceDebugger {
           const result = parseFromElement(
             element as cheerio.Cheerio<any>,
             ruleToc.chapterUrl,
-            this.getBaseUrl(),
+            pageUrl,
             this.variables  // 传递变量，支持 @get
           );
           this.checkField('chapterUrl', result);
@@ -1387,7 +1468,7 @@ export class SourceDebugger {
           const result = parseFromElement(
             element as cheerio.Cheerio<any>,
             ruleToc.isVolume,
-            this.getBaseUrl()
+            pageUrl
           );
           this.checkField('isVolume', result);
           chapter.isVolume = result.success && !!result.data;
@@ -1417,6 +1498,7 @@ export class SourceDebugger {
         logs: this.logs,
         requestResult,
         parsedItems: chapters,
+        nextTocUrl: ruleToc.nextTocUrl ? this.nextLink(ctx, ruleToc.nextTocUrl) : undefined,
       };
     } catch (error: any) {
       this.log('error', 'error', `调试异常: ${error.message}`);
@@ -1429,6 +1511,17 @@ export class SourceDebugger {
    * 支持普通 HTTP 请求和 WebView 渲染
    */
   async debugContent(contentUrl: string, useWebView: boolean = false): Promise<DebugResult> {
+    return this.collectPages(contentUrl, '正文', url => this.contentPage(url, useWebView));
+  }
+
+  private nextLink(ctx: ParseContext, rule: string): string {
+    const result = parseRule(ctx, rule);
+    if (!result.success || !result.matchCount) return '';
+    const value = Array.isArray(result.data) ? result.data[0] : result.data;
+    return String(value ?? '').trim();
+  }
+
+  private async contentPage(contentUrl: string, useWebView: boolean): Promise<DebugResult> {
     this.logs = [];
 
     try {
@@ -1463,7 +1556,7 @@ export class SourceDebugger {
       }
       
       if (!url.startsWith('http')) {
-        url = this.getBaseUrl() + (url.startsWith('/') ? '' : '/') + url;
+        url = resolveUrl(url, this.getBaseUrl());
       }
 
       this.log('info', 'request', `请求正文: ${url}${useWebView ? ' (WebView)' : ''}`);
@@ -1475,7 +1568,7 @@ export class SourceDebugger {
       if (useWebView) {
         requestResult = await this.renderUrl(url, headers, viewOptions, this.source.ruleContent?.content);
       } else {
-        requestResult = await httpRequest({
+        requestResult = await this.request({
           url,
           headers,
         });
@@ -1508,9 +1601,10 @@ export class SourceDebugger {
         };
       }
 
+      const pageUrl = requestResult.finalUrl || url;
       const ctx: ParseContext = {
         body: requestResult.body || '',
-        baseUrl: this.getBaseUrl(),
+        baseUrl: pageUrl,
         variables: this.variables,
       };
 
@@ -1531,34 +1625,8 @@ export class SourceDebugger {
           this.log('warning', 'field', `正文解析失败: ${result.error}`);
         }
 
-        // 如果正文为空或太短，尝试用 text 属性重新解析
-        if ((!content || content.length < 100) && ruleContent.content) {
-          const textRule = ruleContent.content
-            .replace(/@textNodes$/, '@text')
-            .replace(/@html$/, '@text');
-          const textResult = parseRule(ctx, textRule);
-          if (textResult.success && textResult.data) {
-            const textContent = Array.isArray(textResult.data) 
-              ? textResult.data.filter(Boolean).join('\n')
-              : String(textResult.data);
-            if (textContent.length > content.length) {
-              content = textContent;
-              this.log(
-                'info',
-                'field',
-                `使用 text 属性重新解析，长度: ${content.length}`
-              );
-            }
-          }
-        }
-        
-        // 如果正文仍然太短且未使用 WebView，尝试用 WebView 重新获取
-        // 但如果响应是 JSON 格式，不使用 WebView（API 不需要渲染）
-        const isJsonResponse = (requestResult.body || '').trim().startsWith('{') || 
-                               (requestResult.body || '').trim().startsWith('[');
-        if (content.length < 100 && !useWebView && !isJsonResponse) {
-          this.log('info', 'parse', '正文太短，尝试使用 WebView 重新获取');
-          return this.debugContent(contentUrl, true);
+        if (!content.trim()) {
+          this.log('warning', 'parse', '正文规则未提取到内容，请检查原始响应和规则。未自动重新请求。');
         }
       }
 
@@ -1576,7 +1644,7 @@ export class SourceDebugger {
           this.log('info', 'parse', '图片书源模式');
         }
         this.log('info', 'parse', `正文内容预览: ${content.substring(0, 200)}`);
-        imageUrls = extractImageUrls(content, url);
+        imageUrls = extractImageUrls(content, pageUrl);
         
         if (imageUrls.length > 0) {
           this.log('success', 'field', `提取到 ${imageUrls.length} 张图片`);
@@ -1629,18 +1697,9 @@ export class SourceDebugger {
       }
 
       // 解析下一页链接（如果有）
-      let nextContentUrl = '';
-      if (ruleContent.nextContentUrl) {
-        const nextResult = parseRule(ctx, ruleContent.nextContentUrl);
-        if (nextResult.success) {
-          const raw = Array.isArray(nextResult.data) ? nextResult.data[0] : nextResult.data;
-          nextContentUrl = String(raw ?? '').trim();
-          if (nextContentUrl && !nextContentUrl.startsWith('http')) {
-            nextContentUrl = resolveUrl(nextContentUrl, this.getBaseUrl());
-          }
-          this.log('info', 'field', '下一页链接: ' + (nextContentUrl || '无（本章最后一页）'));
-        }
-      }
+      const nextContentUrl = ruleContent.nextContentUrl
+        ? this.nextLink(ctx, ruleContent.nextContentUrl) : '';
+      if (nextContentUrl) this.log('info', 'field', '下一页链接: ' + nextContentUrl);
 
       // 返回结果
       const result: DebugResult = {

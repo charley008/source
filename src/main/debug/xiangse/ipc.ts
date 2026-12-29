@@ -1,5 +1,6 @@
+import { accessIssue } from '../../../shared/accessIssue';
 import { configureProxy, resolveRoute } from '../source-proxy';
-import {observeWebView, sendTraffic} from '../traffic';
+import {fields, observeWebView, sendTraffic} from '../traffic';
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
@@ -56,6 +57,13 @@ async function render({
     if (new URL(target).origin !== origin) e.preventDefault();
   });
   let status = 0;
+  let issue: string | undefined;
+  ses.webRequest.onHeadersReceived((details, done) => {
+    if (details.resourceType === 'mainFrame' && details.webContentsId === wc.id) {
+      issue = accessIssue(details.statusCode, fields(details.responseHeaders || {}));
+    }
+    done({});
+  });
   wc.on('did-navigate', (_e, _url, code) => {
     status = code;
   });
@@ -74,8 +82,9 @@ async function render({
     ]);
     if (typeof raw !== 'string' || raw.length > 6000000)
       throw Error('WebView 响应为空或过大');
-    return { raw, status, final: wc.getURL() };
+    return { raw, status, final: wc.getURL(), issue };
   } finally {
+    ses.webRequest.onHeadersReceived(null);
     await finishTraffic?.();
     if (!win.isDestroyed()) win.destroy();
     if (view === win) view = undefined;

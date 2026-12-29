@@ -65,7 +65,7 @@ export async function build(t: Task, c: Dict, params: Dict) {
     /webview/i.test(opts.parserID)
   );
   const delay = Math.min(10, Math.max(0, Number(opts.webViewJsDelay) || 0));
-  if (view && opts.webViewJs?.trim() !== 'document.documentElement.outerHTML')
+  if (view && opts.webViewJs?.trim() && opts.webViewJs.trim() !== 'document.documentElement.outerHTML')
     throw Error(
       '未支持 WebView 脚本 · 仅可读取 document.documentElement.outerHTML',
     );
@@ -172,7 +172,7 @@ export class Network {
       id: string,
       url: string,
       delay: number,
-    ) => Promise<{ raw: string; final: string; status: number }>,
+    ) => Promise<{ raw: string; final: string; status: number; issue?: string }>,
     private viewState?: (id: string, url: string) => Promise<string>,
     private route?: (url:string)=>Promise<string>,
   ) {}

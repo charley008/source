@@ -1,3 +1,4 @@
+import { accessIssue } from '../../../shared/accessIssue';
 import {
   Task,
   Page,
@@ -97,18 +98,12 @@ export class Engine {
       p.request.title = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(p.raw)?.[1];
       if (/<body[^>]*>\s*Access denied\.?\s*<\/body>/i.test(p.raw))
         throw Error('站点拒绝访问 · Access denied (HTTP ' + res.status + ')');
-      if (res.issue) throw Error(res.issue);
-      if (res.status >= 400) throw Error('HTTP ' + res.status);
-      // A verification script may replace the document before any book fields exist.
-      if (
-        /^Loading(?:\.{3}|…)?$/i.test(p.request.title?.trim() || '') &&
-        /<script\b/i.test(p.raw) &&
-        /navigator\.webdriver/i.test(p.raw) &&
-        /Access denied/i.test(p.raw)
-      ) {
+      const issue = res.issue || accessIssue(res.status, {}, p.raw);
+      if (issue) {
         stage = '响应检查';
-        throw Error('HTTP ' + res.status + ' · 网站返回了脚本验证页，未取得书源内容');
+        throw Error(issue);
       }
+      if (res.status >= 400) throw Error('HTTP ' + res.status);
       stage = '解析';
       await parse(t, rule, c, params, p);
       if (
