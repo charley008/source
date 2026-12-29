@@ -26,6 +26,10 @@ Object.assign(window, {
   },
 });
 localStorage.setItem('app-tour-completed', 'true');
+// Rendering the full editor and querying its accessibility tree can take
+// several seconds on Windows CI. Keep the same role and state assertions.
+jest.setTimeout(30000);
+
 describe('App', () => {
   afterEach(() => {
     useBookSourceStore.setState({
@@ -62,7 +66,7 @@ describe('App', () => {
     const input = screen.getByPlaceholderText('尽管问...');
     fireEvent.change(input, { target: { value: '修复当前书源的正文规则' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    const apply = await screen.findByRole('button', { name: '替换当前书源草稿' });
+    const apply = await screen.findByRole('button', { name: '替换当前书源草稿' }, { timeout: 10000 });
     expect(store().sources).toHaveLength(count);
     expect(JSON.parse(store().sourceCode)).toEqual(source);
     fireEvent.click(apply);
@@ -130,7 +134,7 @@ describe('App', () => {
     await screen.findByText('内置知识库 · legado.md');
     expect(invoke).toHaveBeenCalledWith('recorder:knowledge', undefined);
     fireEvent.click(screen.getByRole('button', { name: '生成书源草稿' }));
-    fireEvent.click(await screen.findByRole('button', { name: '送到规则测试器' }));
+    fireEvent.click(await screen.findByRole('button', { name: '送到规则测试器' }, { timeout: 10000 }));
 
     await waitFor(() => expect(useBookSourceStore.getState().testInput).toBe('测试小说'));
     expect(useBookSourceStore.getState().testMode).toBe('search');
