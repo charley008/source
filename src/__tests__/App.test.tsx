@@ -72,6 +72,35 @@ describe('App', () => {
     expect(store().isModified).toBe(true);
   });
 
+  it('edits each Legado book update time in its own rule object', () => {
+    const source = {
+      bookSourceName: '测试更新时间',
+      bookSourceUrl: 'https://example.org',
+      ruleSearch: { bookList: '@css:li', updateTime: '@css:span.date@text' },
+      ruleExplore: { bookList: '@css:article' },
+      ruleBookInfo: { name: '@css:h1@text' },
+    };
+    const store = useBookSourceStore.getState;
+    store().importSources(JSON.stringify(source));
+    render(<App />);
+    fireEvent.click(screen.getByText('表格', { exact: true }));
+
+    const phases = [
+      ['搜索', 'ruleSearch', '@css:.search-date@text'],
+      ['发现', 'ruleExplore', '@css:.explore-date@text'],
+      ['详情', 'ruleBookInfo', '@css:time@datetime'],
+    ] as const;
+    for (const [label, key, rule] of phases) {
+      fireEvent.click(screen.getByRole('tab', { name: label }));
+      const panel = screen.getByRole('tabpanel');
+      const field = panel.querySelector('textarea[placeholder="提取书籍更新时间，例如 @css:time@text"]');
+      if (!field) throw new Error('缺少更新时间字段：' + label);
+      expect(field).toHaveValue(key === 'ruleSearch' ? source.ruleSearch.updateTime : '');
+      fireEvent.change(field, { target: { value: rule } });
+      expect(JSON.parse(store().sourceCode)[key]).toEqual({ ...source[key], updateTime: rule });
+    }
+  });
+
   it('sends a recorded Legado draft and its keyword to the rule tester', async () => {
     const sample = {
       url: 'https://example.org/search?q=REDACTED',
@@ -98,8 +127,8 @@ describe('App', () => {
     fireEvent.change(await screen.findByLabelText('录制时使用的搜索词'), { target: { value: '测试小说' } });
     fireEvent.click(screen.getAllByRole('button', { name: '采集' })[0]);
     await screen.findByText('搜索结果 · ' + sample.url);
-    fireEvent.click(screen.getByRole('button', { name: '选择 Markdown 知识库' }));
-    await screen.findByText('legado.md');
+    await screen.findByText('内置知识库 · legado.md');
+    expect(invoke).toHaveBeenCalledWith('recorder:knowledge', undefined);
     fireEvent.click(screen.getByRole('button', { name: '生成书源草稿' }));
     fireEvent.click(await screen.findByRole('button', { name: '送到规则测试器' }));
 

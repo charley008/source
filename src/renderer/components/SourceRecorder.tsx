@@ -61,6 +61,15 @@ export function SourceRecorder({ showTester }: { showTester?: () => void }) {
     }
   }
 
+  function open() {
+    setOpened(true);
+    if (!knowledge) {
+      void perform(async () => {
+        setKnowledge(await invoke('knowledge'));
+      });
+    }
+  }
+
   function close() {
     setOpened(false);
     void invoke('close').catch(() => {});
@@ -97,7 +106,7 @@ export function SourceRecorder({ showTester }: { showTester?: () => void }) {
   );
   return (
     <>
-      <Button variant="light" size="xs" onClick={() => setOpened(true)}>
+      <Button variant="light" size="xs" onClick={open}>
         录制书源
       </Button>
       <Modal
@@ -158,25 +167,7 @@ export function SourceRecorder({ showTester }: { showTester?: () => void }) {
               </Button>
             </Group>
           ))}
-          <Group>
-            <Button
-              size="xs"
-              variant="default"
-              disabled={busy}
-              onClick={() =>
-                void perform(async () => {
-                  const selected = await invoke('knowledge');
-                  if (selected) {
-                    setKnowledge(selected);
-                    setDraft('');
-                  }
-                })
-              }
-            >
-              选择 Markdown 知识库
-            </Button>
-            <Text size="sm">{knowledge?.name || '尚未选择'}</Text>
-          </Group>
+          {knowledge && <Text size="sm">内置知识库 · {knowledge.name}</Text>}
           <Text size="sm" c="dimmed">
             生成时，搜索词、页面结构与知识库摘录会发送给当前配置的
             AI。请先预览采集内容。

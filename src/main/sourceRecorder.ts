@@ -1,7 +1,9 @@
-import { BrowserWindow, dialog, ipcMain, Menu, session } from 'electron';
-import { readFile, stat } from 'node:fs/promises';
+import { app, BrowserWindow, ipcMain, Menu, session } from 'electron';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { accessIssue } from '../shared/accessIssue';
+import { legadoAuthoringReference } from './ai/legado-authoring-reference';
 
 function webUrl(value: string) {
   const url = new URL(value);
@@ -230,40 +232,21 @@ export function registerSourceRecorder(mainWindow: () => BrowserWindow | null) {
     };
   });
   register('knowledge', async () => {
-    const owner = mainWindow();
-    if (!owner) return null;
-    const result = await dialog.showOpenDialog(owner, {
-      title: '选择 Legado 书源知识库',
-      filters: [{ name: 'Markdown', extensions: ['md'] }],
-      properties: ['openFile'],
-    });
-    if (result.canceled) return null;
-    const [file] = result.filePaths;
-    if ((await stat(file)).size > 1024 * 1024)
-      throw new Error('知识库超过 1 MB');
-    const content = await readFile(file, 'utf8');
-    const headings = content.split(/(?=^#{2,3} )/m);
-    const find = (pattern: RegExp) =>
-      headings
-        .find((section) => pattern.test(section.split('\n')[0]))
-        ?.slice(0, 2400) || '';
-    return {
-      name: file.split(/[/\\]/).pop(),
-      excerpt:
-        [
-          /SearchRule/,
-          /BookInfoRule/,
-          /TocRule/,
-          /ContentRule/,
-          /基本语法格式/,
-          /提取类型详解/,
-          /位置说明/,
-          /正文内容缺失/,
-          /目录获取失败/,
-        ]
-          .map(find)
-          .filter(Boolean)
-          .join('\n') || content.slice(0, 9000),
-    };
+    const name = 'Legado书源规则说明.md';
+    const root = app.isPackaged ? process.resourcesPath : app.getAppPath();
+    const content = (await readFile(join(root, 'docs', name), 'utf8'))
+      .replace(/\r\n/g, '\n');
+    const chapters = content.split(/(?=^## )/m);
+    const syntax = chapters.find(chapter => /^## 1、语法说明/.test(chapter));
+    const ruleChapters = chapters.filter(chapter =>
+      /^## (3|4|6|7|8)、/.test(chapter),
+    );
+    const relevant = [syntax, ...ruleChapters]
+      .filter((chapter): chapter is string => Boolean(chapter))
+      .map(chapter => chapter.trim().slice(0, 2400))
+      .join('\n\n');
+    const excerpt = [legadoAuthoringReference, relevant || content.slice(0, 9000)]
+      .join('\n\n');
+    return { name, excerpt };
   });
 }
