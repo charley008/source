@@ -359,6 +359,9 @@ export function DebugPanel() {
         ? items.map((item: any, index: number) => ({
             name: item.chapterName || item.name || item.title || `第${index + 1}章`,
             url: item.chapterUrl || item.url || item.href || '',
+            isVip: item.isVip,
+            isPay: item.isPay,
+            updateTime: item.updateTime,
           })).filter((ch: ChapterItem) => ch.name)  // 只要有名称就显示，url 可以为空
         : [];
       return { books: [], chapters, content: '', bookDetail: null, imageUrls: [] };
@@ -936,6 +939,9 @@ export function DebugPanel() {
                           >
                             <Badge size="sm" variant="light" color="gray">{index + 1}</Badge>
                             <Text size="sm" style={{ flex: 1 }} lineClamp={1}>{chapter.name}</Text>
+                            {chapter.isVip && <Text size="xs">VIP</Text>}
+                            {chapter.isPay && <Text size="xs">已购</Text>}
+                            {chapter.updateTime && <Text size="xs" c="dimmed">{chapter.updateTime}</Text>}
                             {chapter.url ? (
                               <IconChevronRight size={16} color="var(--mantine-color-dimmed)" />
                             ) : (

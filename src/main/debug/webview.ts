@@ -1,12 +1,13 @@
 import {sendTraffic,setTrafficSink} from './traffic';
 import type {Update} from '../../shared/traffic';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { resolveRoute } from './source-proxy';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { app } from 'electron';
 import { renderElectronWebView } from './electron-webview';
 
 interface ScriptRequest {
+  resolveOnly?: boolean;
   html: string | null;
   url: string | null;
   js: string | null;
@@ -18,6 +19,12 @@ export async function runWebViewHelper() {
   app.on('window-all-closed', () => {});
   try {
     const request: ScriptRequest = JSON.parse(readFileSync(0, 'utf8'));
+    if (request.resolveOnly && request.url) {
+      const proxy = await resolveRoute(request.url);
+      writeFileSync(1, JSON.stringify({ proxy }));
+      app.exit(0);
+      return;
+    }
     const traffic: Update[] = [];
     let remaining = 8_000_000;
     setTrafficSink(event => {
@@ -48,9 +55,8 @@ export async function runWebViewHelper() {
   }
 }
 
-const cache = new Map<string, { body: string; expires: number }>();
 
-export function webViewSyncCached(
+export function webViewSync(
   html: string | null,
   url: string | null,
   js: string | null,
@@ -58,10 +64,20 @@ export function webViewSyncCached(
 ): string {
   if (!html && !url) return '';
   const input = JSON.stringify({ html, url, js, headers });
-  const key = createHash('sha256').update(input).digest('hex');
-  const previous = cache.get(key);
-  if (previous && previous.expires > Date.now()) return previous.body;
+  const result = runHelper(input);
+  for (const event of result.traffic || []) sendTraffic(event);
+  if (!result.success) throw new Error(result.error || 'WebView 未返回内容');
+  return result.body || '';
+}
 
+export function resolveScriptProxy(url: string): string {
+  // 主进程正等待同步脚本返回，使用现有的独立 Electron 进程解析系统代理。
+  const result = runHelper(JSON.stringify({ resolveOnly: true, url }));
+  if (typeof result.proxy !== 'string') throw Error('无法解析系统代理');
+  return result.proxy;
+}
+
+function runHelper(input: string) {
   const child = spawnSync(process.execPath, process.defaultApp ? [app.getAppPath()] : [], {
     input,
     encoding: 'utf8',
@@ -72,11 +88,5 @@ export function webViewSyncCached(
   });
   if (child.error) throw child.error;
   if (child.status !== 0) throw new Error('Electron WebView 子进程加载失败');
-  const result = JSON.parse(child.stdout);
-  for (const event of result.traffic || []) sendTraffic(event);
-  if (!result.success) throw new Error(result.error || 'WebView 未返回内容');
-  const body = result.body || '';
-  if (cache.size >= 16) cache.delete(cache.keys().next().value!);
-  cache.set(key, { body, expires: Date.now() + 60000 });
-  return body;
+  return JSON.parse(child.stdout);
 }

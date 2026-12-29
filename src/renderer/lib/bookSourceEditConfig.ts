@@ -173,6 +173,13 @@ const bookSourceEditConfig: SourceEditConfig = {
         hint: '选择节点最新章节 (规则结果为String)',
       },
       {
+        title: '更新时间',
+        namespace: 'ruleSearch',
+        id: 'updateTime',
+        type: 'String',
+        hint: '提取书籍更新时间，例如 @css:time@text',
+      },
+      {
         title: '简介规则',
         namespace: 'ruleSearch',
         id: 'intro',
@@ -247,6 +254,13 @@ const bookSourceEditConfig: SourceEditConfig = {
         hint: '选择节点最新章节 (规则结果为String)',
       },
       {
+        title: '更新时间',
+        namespace: 'ruleExplore',
+        id: 'updateTime',
+        type: 'String',
+        hint: '提取书籍更新时间，例如 @css:time@text',
+      },
+      {
         title: '简介规则',
         namespace: 'ruleExplore',
         id: 'intro',
@@ -313,6 +327,13 @@ const bookSourceEditConfig: SourceEditConfig = {
         id: 'lastChapter',
         type: 'String',
         hint: '选择节点最新章节 (规则结果为String)',
+      },
+      {
+        title: '更新时间',
+        namespace: 'ruleBookInfo',
+        id: 'updateTime',
+        type: 'String',
+        hint: '提取书籍更新时间，例如 @css:time@text',
       },
       {
         title: '简介规则',

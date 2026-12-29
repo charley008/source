@@ -1,4 +1,5 @@
 import { canLeaveDraft, saveActiveSource } from './saveActiveSource';
+import { SourceRecorder } from './SourceRecorder';
 import { useEffect, useState } from 'react';
 import {
   Group,
@@ -188,6 +189,7 @@ export function TopToolbar({
 
         {!xs && (
           <>
+            <SourceRecorder showTester={() => { if (isRightCollapsed) onToggleRight?.(); }} />
             <Divider orientation="vertical" mx={4} />
 
             <Tooltip label="图源转换 (异次元 ↔ Legado)" position="bottom">

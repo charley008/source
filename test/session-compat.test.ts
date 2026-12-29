@@ -6,6 +6,43 @@ import { SourceDebugger } from '../src/main/debug/source-debugger';
 import { accessIssue } from '../src/shared/accessIssue';
 import { build } from '../src/main/debug/xiangse/network';
 
+test('正文测试拦截下一章和不同地址的重复正文，并显示分页失败的状态码', async (t) => {
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    const path = req.url!;
+    seen.push(path);
+    res.setHeader('Content-Type', 'text/html;charset=utf-8');
+    if (path === '/limited-2.html') {
+      res.writeHead(429);
+      res.end('请求过多');
+    } else if (path === '/one.html') {
+      res.end('<article>本章正文</article><a rel="next" href="chapter2.html" aria-label="下一章">继续</a>');
+    } else if (path === '/generic.html') {
+      res.end('<article>本章正文</article><a rel="next" href="chapter2.html">继续</a>');
+    } else {
+      const match = path.match(/^\/(repeat|limited)-(\d+)\.html$/)!;
+      res.end('<article>本章正文</article><a rel="next" href="' + match[1] + '-' + (Number(match[2]) + 1) + '.html">下一页</a>');
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + (server.address() as {port: number}).port;
+  const app = new SourceDebugger({
+    bookSourceUrl: origin,
+    bookSourceName: '分页',
+    ruleContent: { content: '@css:article@text', nextContentUrl: '@css:a[rel=next]@href' },
+  });
+  const chapter = origin + '/chapter2.html';
+  assert.equal((await app.debugContent(origin + '/one.html')).success, true);
+  assert.equal((await app.debugContent(origin + '/generic.html', false, [chapter + ',{"webView":true}'])).success, true);
+  assert.match((await app.debugContent(origin + '/repeat-1.html')).error || '', /重复正文/);
+  const limited = await app.debugContent(origin + '/limited-1.html');
+  assert.equal(limited.success, false);
+  assert.equal(limited.requestResult?.statusCode, 429);
+  assert.deepEqual(seen, ['/one.html', '/generic.html', '/repeat-1.html', '/repeat-2.html', '/limited-1.html', '/limited-2.html']);
+});
+
 test('验证页与拒绝访问的分类不依赖响应头大小写', () => {
   for (const value of ['CN-JS', 'javascript'])
     assert.match(accessIssue(200, { 'X-Challenge': value }) || '', /脚本验证/);

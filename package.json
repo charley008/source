@@ -306,7 +306,8 @@
       "output": "release/build"
     },
     "extraResources": [
-      "./assets/**"
+      "./assets/**",
+      "docs/Legado书源规则说明.md"
     ],
     "publish": {
       "provider": "github",

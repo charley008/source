@@ -97,8 +97,8 @@ const debugApiHandler = {
   /**
    * 正文测试
    */
-  content: (source: any, contentUrl: string) => {
-    return ipcRenderer.invoke('debug:content', source, contentUrl);
+  content: (source: any, contentUrl: string, chapterUrls?: string[]) => {
+    return ipcRenderer.invoke('debug:content', source, contentUrl, chapterUrls);
   },
 
   // ===== 登录相关 =====

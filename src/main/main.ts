@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {setTrafficSink} from './debug/traffic';
 /* eslint global-require: off, no-console: off, promise/always-return: off */
 
@@ -47,6 +48,7 @@ import {
   removeLoginHeader,
 } from './debug';
 import { getAIService, ChatMessage } from './ai/ai-service';
+import { registerSourceRecorder } from './sourceRecorder';
 
 class AppUpdater {
   constructor() {
@@ -143,6 +145,7 @@ class AppUpdater {
 }
 
 let mainWindow: BrowserWindow | null = null;
+registerSourceRecorder(() => mainWindow);
 
 ipcMain.handle('editor:menu', (event, flags) => {
   const win = mainWindow;
@@ -307,7 +310,7 @@ ipcMain.handle(
  */
 ipcMain.handle(
   'debug:content',
-  async (_event, source: any, contentUrl: string) => {
+  async (_event, source: any, contentUrl: string, chapterUrls?: string[]) => {
     try {
       if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
@@ -315,7 +318,7 @@ ipcMain.handle(
         return result;
       } else {
         const debugger_ = new SourceDebugger(legacy(source) as BookSource);
-        const result = await debugger_.debugContent(contentUrl);
+        const result = await debugger_.debugContent(contentUrl, false, chapterUrls);
         return result;
       }
     } catch (error: any) {
@@ -490,7 +493,14 @@ ipcMain.handle('file:saveSource', async (_event, filePath: string, content: stri
       content = JSON.stringify(Array.isArray(data) ? rows : rows[0], null, 2);
       if (disk.startsWith('\uFEFF')) content = '\uFEFF' + content;
     }
-    fs.writeFileSync(filePath, /\.xbs$/i.test(filePath)?encode(content):content);
+    const temporary = path.join(path.dirname(filePath), '.' + randomUUID() + '.tmp');
+    const payload = /\.xbs$/i.test(filePath) ? encode(content) : content;
+    try {
+      fs.writeFileSync(temporary, payload, { flag: 'wx', flush: true });
+      fs.renameSync(temporary, filePath);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
     return { success: true };
   } catch (error: any) {
     return {

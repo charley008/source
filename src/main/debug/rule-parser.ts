@@ -18,8 +18,7 @@ import { URL } from 'url';
 import { CacheManager } from './cache-manager';
 import { CookieStore } from './cookie-manager';
 
-// HTTP 请求缓存 (用于 JS 中的同步请求模拟)
-const httpRequestCache = new Map<string, { body: string; code:number; headers: Record<string, string> }>();
+import { getProxy } from './source-proxy';
 
 /**
  * 修复 Legado 风格的 JSONPath
@@ -56,20 +55,24 @@ export function syncHttpRequest(
 ): { body: string; headers: Record<string, string>; url: string; code: number } {
   const { method = 'GET', headers = {}, body, timeout = 30000 } = options;
 
-  // 检查缓存
-  const cacheKey = `${method}:${url}:${body || ''}`;
-  if (httpRequestCache.has(cacheKey)) {
-    const cached = httpRequestCache.get(cacheKey)!;
-    return { body: cached.body, headers: cached.headers, url, code: cached.code };
-  }
-
   const sent = { ...headers };
   if (!sent['User-Agent'] && !sent['user-agent']) {
     sent['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
   }
   const flow = begin('阅读脚本', 'HTTP', method, url, sent, body);
   try {
-    const args = ['-sS', '-L', '--max-time', String(Math.floor(timeout / 1000)), '-X', method];
+    const { mode, address } = getProxy();
+    const args = ['-q', '-sS', '-L', '--max-time', String(Math.floor(timeout / 1000)), '-X', method];
+    let proxy = mode === 'custom' ? address : '';
+    if (mode === 'system' && process.versions.electron) {
+      proxy = require('./webview').resolveScriptProxy(url);
+    }
+    if (proxy) {
+      args.push('--proxy', proxy.replace(/^socks5:/, 'socks5h:'), '--noproxy', '');
+    } else {
+      args.push('--noproxy', '*');
+    }
+    flow.update({ proxy: proxy || '直连' });
     for (const [key, value] of Object.entries(sent)) args.push('-H', key + ': ' + value);
     if (body) args.push('--data-binary', '@-');
     const marker = crypto.randomUUID();
@@ -83,7 +86,6 @@ export function syncHttpRequest(
     let response = {};
     try { response = fields(JSON.parse(json.join(' '))); } catch { /* Older curl versions lack header_json. */ }
     flow.finish({status:Number(code)||undefined,protocol:'HTTP/'+protocol,ip,port:Number(port),size:Number(bytes),response,body:text});
-    httpRequestCache.set(cacheKey, {body:text, headers:response, code:Number(code)||200});
     return {body:text, headers:response, url, code:Number(code)||200};
   } catch (error: any) {
     flow.finish({error:String(error.stderr || error.message)});
@@ -1269,7 +1271,7 @@ function convertRhinoToES6(code: string): string {
  * 使用 Node.js 内置 vm 模块
  * 完整实现 Legado JsExtensions 接口
  */
-function executeJs(
+export function executeJs(
   code: string,
   context: {
     result: any;
@@ -1298,6 +1300,8 @@ function executeJs(
     
     // 创建沙箱环境 - 完整实现 Legado java 对象
     const sandbox = {
+      title: context.variables._chapter?.title,
+      index: context.variables._chapter?.index,
       result: jsResult,
       src: context.src,
       baseUrl: context.baseUrl,
@@ -1962,8 +1966,8 @@ function executeJs(
         // ==================== WebView ====================
         webView: (html: string | null, url: string | null, js: string | null) => {
           try {
-            const { webViewSyncCached } = require('./webview');
-            return webViewSyncCached(html, url, js);
+            const { webViewSync } = require('./webview');
+            return webViewSync(html, url, js);
           } catch (e: any) {
             console.error('[JS] java.webView() error:', e.message);
             if (url) {
@@ -1978,8 +1982,8 @@ function executeJs(
         },
         webViewGetSource: (html: string | null, url: string | null, js: string | null, sourceRegex: string) => {
           try {
-            const { webViewSyncCached } = require('./webview');
-            return webViewSyncCached(html, url, js);
+            const { webViewSync } = require('./webview');
+            return webViewSync(html, url, js);
           } catch (e: any) {
             console.error('[JS] java.webViewGetSource() error:', e.message);
             return '';
@@ -1987,8 +1991,8 @@ function executeJs(
         },
         webViewGetOverrideUrl: (html: string | null, url: string | null, js: string | null, overrideUrlRegex: string) => {
           try {
-            const { webViewSyncCached } = require('./webview');
-            return webViewSyncCached(html, url, js);
+            const { webViewSync } = require('./webview');
+            return webViewSync(html, url, js);
           } catch (e: any) {
             console.error('[JS] java.webViewGetOverrideUrl() error:', e.message);
             return '';
@@ -1999,8 +2003,8 @@ function executeJs(
         },
         startBrowserAwait: (url: string, title: string, refetch?: boolean) => {
           try {
-            const { webViewSyncCached } = require('./webview');
-            const body = webViewSyncCached(null, url, null);
+            const { webViewSync } = require('./webview');
+            const body = webViewSync(null, url, null);
             return { body: () => body };
           } catch (e: any) {
             console.error('[JS] java.startBrowserAwait() error:', e.message);

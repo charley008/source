@@ -7,6 +7,7 @@ import { accessIssue } from '../../shared/accessIssue';
 import { sourceCookies } from './source-cookies';
 import { httpRequest, parseHeaders, RequestResult } from './http-client';
 import {
+  executeJs,
   parseRule,
   parseList,
   parseFromElement,
@@ -18,6 +19,7 @@ import {
 } from './rule-parser';
 import { AnalyzeUrl, buildSearchUrl } from './analyze-url';
 import type * as cheerio from 'cheerio';
+import { load as loadHtml } from 'cheerio';
 
 // 书源类型常量
 export const BookSourceType = {
@@ -80,6 +82,10 @@ interface BookInfoRule {
 }
 
 interface TocRule {
+  isVip?: string;
+  isPay?: string;
+  preUpdateJs?: string;
+  formatJs?: string;
   chapterList?: string;
   chapterName?: string;
   chapterUrl?: string;
@@ -140,6 +146,8 @@ export interface ParsedChapter {
   name?: string;
   url?: string;
   isVolume?: boolean;
+  isVip?: boolean;
+  isPay?: boolean;
   updateTime?: string;
 }
 
@@ -1234,23 +1242,67 @@ export class SourceDebugger {
    * data URL 格式: data:;base64,xxx - 解码后的数据直接作为响应体供规则解析
    */
   async debugToc(tocUrl: string): Promise<DebugResult> {
-    return this.collectPages(tocUrl, '目录', url => this.tocPage(url));
+    const rules = this.source.ruleToc;
+    const book = { ...this.variables._book, tocUrl };
+    const variables = { ...this.variables, _book: book, _jsLib: this.source.jsLib, _jsResult: undefined };
+    let stage = 'preUpdateJs';
+    try {
+      if (rules?.preUpdateJs?.trim()) {
+        const result = executeJs(rules.preUpdateJs, {
+          result: tocUrl, src: tocUrl, baseUrl: tocUrl, variables,
+        });
+        const target = book.tocUrl !== tocUrl ? book.tocUrl : result;
+        if (typeof target === 'string' && target.trim()) {
+          tocUrl = new URL(target, tocUrl).href;
+        }
+      }
+      const response = await this.collectPages(tocUrl, '目录', url => this.tocPage(url));
+      const format = rules?.formatJs;
+      if (response.success && format?.trim() && Array.isArray(response.parsedItems)) {
+        stage = 'formatJs';
+        const chapters = response.parsedItems as ParsedChapter[];
+        chapters.forEach((chapter, index) => {
+          const title = chapter.name || '';
+          const result = executeJs(format, {
+            result: title, src: title, baseUrl: tocUrl,
+            variables: { ...variables, _chapter: { ...chapter, title, index } },
+          });
+          if (typeof result === 'string') chapter.name = result;
+        });
+      }
+      return response;
+    } catch (error) {
+      return { success: false, logs: this.logs, error: stage + ' 执行失败：' + String(error) };
+    }
   }
 
   private async collectPages(
     start: string, label: '目录' | '正文', read: (url: string) => Promise<DebugResult>,
+    chapterUrls: string[] = [],
   ): Promise<DebugResult> {
     const first = await read(start);
     if (!first.success) return first;
     const visited = new Set<string>();
     const key = (url: string) => url.split('#')[0];
+    const contentKey = (items: DebugResult['parsedItems']) =>
+      typeof items === 'string' ? items.replace(/\s+/g, '') : JSON.stringify(items);
+    const seenContent = new Set([contentKey(first.parsedItems)]);
+    const pageLimit = label === '正文' ? 10 : 100;
+    const baseUrl = first.requestResult?.finalUrl || start;
+    const boundaries = new Set(chapterUrls.flatMap(chapter => {
+      try {
+        return [key(new URL(chapter.split(/,\s*\{/)[0], baseUrl).href)];
+      } catch {
+        return [];
+      }
+    }));
     let current = first;
     let url = start;
     let count = 1;
-    const fail = (reason: string) => {
+    const fail = (reason: string, response = first.requestResult) => {
       const error = label + '分页未完成，已读取 ' + count + ' 页，' + reason;
       first.logs.push({ time: new Date().toLocaleTimeString(), level: 'error', category: 'error', message: error });
-      return { ...first, success: false, error };
+      return { ...first, requestResult: response, success: false, error };
     };
     while (true) {
       const base = current.requestResult?.finalUrl || url;
@@ -1258,7 +1310,6 @@ export class SourceDebugger {
       visited.add(key(base));
       const next = current.nextTocUrl || current.nextContentUrl;
       if (!next) break;
-      if (count >= 100) return fail('达到 100 页上限');
       try {
         const target = new URL(next, base);
         if (!/^https?:$/.test(target.protocol) || target.origin !== new URL(base).origin)
@@ -1269,12 +1320,22 @@ export class SourceDebugger {
         return fail('分页地址无效');
       }
       if (visited.has(key(url))) return fail('检测到重复分页地址');
+      if (boundaries.has(key(url))) {
+        first.logs.push({ time: new Date().toLocaleTimeString(), level: 'info', category: 'parse', message: '分页命中目录中的另一章，已在请求前停止' });
+        break;
+      }
+      if (count >= pageLimit) return fail('达到 ' + pageLimit + ' 页上限，请检查分页规则');
       current = await read(url);
       first.logs.push(...current.logs);
-      if (!current.success) return fail(current.error || '请求失败');
+      if (!current.success) return fail(current.error || '请求失败', current.requestResult);
       if (visited.has(key(current.requestResult?.finalUrl || url))) return fail('重定向至已读取页面');
       const items = current.parsedItems;
       if (!items?.length) return fail('下一页未匹配到内容');
+      if (label === '正文') {
+        const identity = contentKey(items);
+        if (seenContent.has(identity)) return fail('不同 URL 返回了重复正文，请检查 nextContentUrl');
+        seenContent.add(identity);
+      }
       if (typeof first.parsedItems === 'string' && typeof items === 'string') {
         first.parsedItems += '\n' + items;
       } else if (Array.isArray(first.parsedItems) && Array.isArray(items)) {
@@ -1464,14 +1525,18 @@ export class SourceDebugger {
         }
 
         // 是否卷
-        if (ruleToc.isVolume) {
+        for (const field of ['isVolume', 'isVip', 'isPay', 'updateTime'] as const) {
+          const rule = ruleToc[field];
+          if (!rule) continue;
           const result = parseFromElement(
-            element as cheerio.Cheerio<any>,
-            ruleToc.isVolume,
-            pageUrl
+            element as cheerio.Cheerio<any>, rule, pageUrl, this.variables,
           );
-          this.checkField('isVolume', result);
-          chapter.isVolume = result.success && !!result.data;
+          this.checkField(field, result);
+          if (!result.success || result.matchCount === 0) continue;
+          const raw = Array.isArray(result.data) ? result.data[0] : result.data;
+          const value = String(raw ?? '').trim();
+          if (field === 'updateTime') chapter.updateTime = value;
+          else chapter[field] = !/^(?:|0|false|null|undefined)$/i.test(value);
         }
 
         if (chapter.name || chapter.url) {
@@ -1510,8 +1575,8 @@ export class SourceDebugger {
    * 执行正文测试
    * 支持普通 HTTP 请求和 WebView 渲染
    */
-  async debugContent(contentUrl: string, useWebView: boolean = false): Promise<DebugResult> {
-    return this.collectPages(contentUrl, '正文', url => this.contentPage(url, useWebView));
+  async debugContent(contentUrl: string, useWebView = false, chapterUrls: string[] = []): Promise<DebugResult> {
+    return this.collectPages(contentUrl, '正文', url => this.contentPage(url, useWebView), chapterUrls);
   }
 
   private nextLink(ctx: ParseContext, rule: string): string {
@@ -1697,8 +1762,28 @@ export class SourceDebugger {
       }
 
       // 解析下一页链接（如果有）
-      const nextContentUrl = ruleContent.nextContentUrl
+      let nextContentUrl = ruleContent.nextContentUrl
         ? this.nextLink(ctx, ruleContent.nextContentUrl) : '';
+      if (nextContentUrl) {
+        const $ = loadHtml(ctx.body);
+        const sameTarget = (href: string | undefined) => {
+          try {
+            const clean = (value: string) => new URL(value, pageUrl).href.split('#')[0];
+            return !!href && clean(href) === clean(nextContentUrl);
+          } catch {
+            return false;
+          }
+        };
+        const nextChapter = $('a[href]').toArray().some(element => {
+          const link = $(element);
+          const label = [link.text(), link.attr('title'), link.attr('aria-label')].join(' ').replace(/\s+/g, ' ');
+          return /下\s*一?\s*[章节回話话]|next chapter/i.test(label) && sameTarget(link.attr('href'));
+        });
+        if (nextChapter) {
+          this.log('info', 'parse', 'nextContentUrl 匹配到下一章，已在请求前停止');
+          nextContentUrl = '';
+        }
+      }
       if (nextContentUrl) this.log('info', 'field', '下一页链接: ' + nextContentUrl);
 
       // 返回结果
