@@ -635,7 +635,7 @@ export const useBookSourceStore = create<BookSourceState>()(
           result = (await window.debugApi.toc(currentSource, state.testInput)) as DebugResult;
           break;
         case 'content':
-          result = (await window.debugApi.content(currentSource, state.testInput)) as DebugResult;
+          result = (await window.debugApi.content(currentSource, state.testInput, state.chapterList.map(chapter => chapter.url))) as DebugResult;
           break;
         default:
           throw new Error(`未知的测试模式: ${state.testMode}`);
@@ -876,7 +876,7 @@ declare global {
       }>;
       bookInfo: (source: AnySource, bookUrl: string) => Promise<unknown>;
       toc: (source: AnySource, tocUrl: string) => Promise<unknown>;
-      content: (source: AnySource, contentUrl: string) => Promise<unknown>;
+      content: (source: AnySource, contentUrl: string, chapterUrls?: string[]) => Promise<unknown>;
       // 登录相关
       parseLoginUi: (loginUi: string) => Promise<{
         success: boolean;

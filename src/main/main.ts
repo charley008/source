@@ -309,7 +309,7 @@ ipcMain.handle(
  */
 ipcMain.handle(
   'debug:content',
-  async (_event, source: any, contentUrl: string) => {
+  async (_event, source: any, contentUrl: string, chapterUrls?: string[]) => {
     try {
       if (chooseLegacy(source)) {
         const debugger_ = new YiciyuanDebugger(source);
@@ -317,7 +317,7 @@ ipcMain.handle(
         return result;
       } else {
         const debugger_ = new SourceDebugger(legacy(source) as BookSource);
-        const result = await debugger_.debugContent(contentUrl);
+        const result = await debugger_.debugContent(contentUrl, false, chapterUrls);
         return result;
       }
     } catch (error: any) {

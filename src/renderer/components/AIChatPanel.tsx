@@ -36,6 +36,7 @@ import {
 import { sourceId, useBookSourceStore } from '../stores/bookSourceStore';
 import { AISettingsPanel } from './AISettingsPanel';
 import { AssistantMarkdown } from './AssistantMarkdown';
+import { canLeaveDraft } from './saveActiveSource';
 
 // 声明全局 aiApi
 declare global {
@@ -154,6 +155,25 @@ interface ProviderInfo {
   monthlyLimit?: number;
 }
 
+function extractLegadoDraft(content: string) {
+  const fenced = [...content.matchAll(/```(?:json)?[ \t]*\r?\n([\s\S]*?)```/gi)];
+  for (const candidate of [content.trim(), ...fenced.map(match => match[1])]) {
+    try {
+      const source = JSON.parse(candidate);
+      if (
+        typeof source?.bookSourceUrl === 'string' && source.bookSourceUrl.trim() &&
+        typeof source?.bookSourceName === 'string' && source.bookSourceName.trim() &&
+        ['ruleSearch', 'ruleBookInfo', 'ruleToc', 'ruleContent', 'ruleExplore'].some(rule =>
+          source[rule] && typeof source[rule] === 'object' && !Array.isArray(source[rule])
+        )
+      ) return JSON.stringify(source, null, 2);
+    } catch {
+      // A reply may include several examples or rules before the complete draft.
+    }
+  }
+  return undefined;
+}
+
 interface Message {
   id: string;
   role: 'user' | 'assistant' | 'system';
@@ -161,6 +181,8 @@ interface Message {
   timestamp: Date;
   provider?: string;
   generated?: Dict;
+  legadoDraft?: string;
+  targetSourceId?: string | null;
 }
 
 function smartTrimResponse(rawResponse: string, testMode: string): string {
@@ -240,37 +262,30 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const { colorScheme } = useMantineColorScheme();
 
-  const { importSources } = useBookSourceStore();
+  const activeSourceId = useBookSourceStore(state => state.activeSourceId);
+  const [applying, setApplying] = useState(false);
 
-  const extractAndCreateBookSource = (content: string): { created: boolean; name?: string; error?: string } => {
+  async function applyLegadoDraft(message: Message, create: boolean) {
+    if (!message.legadoDraft || applying) return;
+    const store = useBookSourceStore.getState();
+    if (!create && (!store.activeSourceId || store.activeSourceId !== message.targetSourceId)) return;
+    setApplying(true);
     try {
-      const jsonMatch = content.match(/```json\s*([\s\S]*?)\s*```/);
-      let jsonStr = jsonMatch ? jsonMatch[1] : null;
-      
-      if (!jsonStr) {
-        const objectMatch = content.match(/\{[\s\S]*"bookSourceUrl"[\s\S]*"bookSourceName"[\s\S]*\}/);
-        jsonStr = objectMatch ? objectMatch[0] : null;
+      if (!(await canLeaveDraft())) return;
+      const current = useBookSourceStore.getState();
+      if (current.activeSourceId !== store.activeSourceId) return;
+      if (create) {
+        if (!current.importSources(message.legadoDraft)) throw new Error('无法导入 AI 草稿');
+      } else {
+        current.updateSourceCode(message.legadoDraft);
       }
-      
-      if (!jsonStr) return { created: false };
-
-      const sourceData = JSON.parse(jsonStr);
-      
-      if (!sourceData.bookSourceUrl || !sourceData.bookSourceName) {
-        return { created: false, error: '缺少必要字段' };
-      }
-
-      const count = importSources(JSON.stringify(sourceData));
-      
-      if (count > 0) {
-        return { created: true, name: sourceData.bookSourceName };
-      }
-      
-      return { created: false, error: '导入失败' };
-    } catch (e: any) {
-      return { created: false, error: e.message };
+      notifications.show({ message: create ? '已新建书源草稿' : '已替换当前书源草稿，可测试后保存' });
+    } catch (error) {
+      notifications.show({ message: String(error), color: 'red' });
+    } finally {
+      setApplying(false);
     }
-  };
+  }
 
   useEffect(() => {
     loadProviderInfo();
@@ -317,6 +332,7 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
 
   const handleSend = async () => {
     if (!input.trim() || isLoading) return;
+    const targetSourceId = useBookSourceStore.getState().activeSourceId;
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -410,18 +426,10 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
           timestamp: new Date(),
           generated: xiangse ? generatedSource(result.content) : undefined,
           provider: result.provider,
+          legadoDraft: xiangse ? undefined : extractLegadoDraft(result.content),
+          targetSourceId,
         };
         setMessages((prev) => [...prev, aiResponse]);
-        
-        const createResult = xiangse ? {created:false,name:""} : extractAndCreateBookSource(result.content);
-        if (createResult.created) {
-          setMessages((prev) => [...prev, {
-            id: (Date.now() + 2).toString(),
-            role: 'assistant',
-            content: `✅ 已自动创建书源：**${createResult.name}**`,
-            timestamp: new Date(),
-          }]);
-        }
         
         if (analyzeUrl) setAnalyzeUrl('');
       } else {
@@ -616,6 +624,19 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
                   <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.6 }}>
                     {message.content}
                   </Text>
+                )}
+                {message.legadoDraft && (
+                  <Group mt="xs" gap="xs">
+                    <Button size="xs" variant="light"
+                      disabled={applying || !activeSourceId || activeSourceId !== message.targetSourceId}
+                      onClick={() => void applyLegadoDraft(message, false)}>
+                      替换当前书源草稿
+                    </Button>
+                    <Button size="xs" variant="default" disabled={applying}
+                      onClick={() => void applyLegadoDraft(message, true)}>
+                      新建书源
+                    </Button>
+                  </Group>
                 )}
                 {message.generated && onCreate && (
                   <Button mt="xs" size="xs" onClick={() => onCreate(message.generated!)}>

@@ -27,8 +27,49 @@ Object.assign(window, {
 });
 localStorage.setItem('app-tour-completed', 'true');
 describe('App', () => {
+  afterEach(() => {
+    useBookSourceStore.setState({
+      sources: [],
+      activeSourceId: null,
+      sourceCode: '',
+      isModified: false,
+    });
+  });
+
   it('should render', () => {
     expect(render(<App />)).toBeTruthy();
+  });
+
+  it('keeps an AI revision in chat until the user applies it', async () => {
+    const source = {
+      bookSourceName: '原书源',
+      bookSourceUrl: 'https://example.org',
+      ruleContent: { content: '@css:article@text' },
+    };
+    const store = useBookSourceStore.getState;
+    store().importSources(JSON.stringify(source));
+    const originalId = store().activeSourceId;
+    const count = store().sources.length;
+    const revised = { ...source, ruleContent: { content: '@css:main@text' } };
+    Object.assign(window, {
+      aiApi: {
+        getProvidersV2: async () => ({ success: false }),
+        getUsageStats: async () => ({ success: false }),
+        chatWithKnowledge: async () => ({ success: true, content: JSON.stringify(revised) }),
+      },
+    });
+    render(<App />);
+    const input = screen.getByPlaceholderText('尽管问...');
+    fireEvent.change(input, { target: { value: '修复当前书源的正文规则' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const apply = await screen.findByRole('button', { name: '替换当前书源草稿' });
+    expect(store().sources).toHaveLength(count);
+    expect(JSON.parse(store().sourceCode)).toEqual(source);
+    fireEvent.click(apply);
+    await waitFor(() => expect(JSON.parse(store().sourceCode)).toEqual(revised));
+    expect(store().sources).toHaveLength(count);
+    expect(store().activeSourceId).toBe(originalId);
+    expect(store().isModified).toBe(true);
   });
 
   it('sends a recorded Legado draft and its keyword to the rule tester', async () => {
