@@ -1,3 +1,5 @@
+import folderIcon from '../../../assets/icons/folder-open-1.svg';
+import saveIcon from '../../../assets/icons/save.svg';
 import { canLeaveDraft, saveActiveSource } from './saveActiveSource';
 import { sourcePath, sourceLocation } from '../stores/bookSourceStore';
 import { withValidConfig } from '../../shared/xiangse';
@@ -18,7 +20,6 @@ import { notifications } from '@mantine/notifications';
 import {
   IconSearch,
   IconPlus,
-  IconDeviceFloppy,
   IconDotsVertical,
   IconX,
   IconCopy,
@@ -383,7 +384,7 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
           borderTop: `1px solid ${colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[3]}`,
         })}
       >
-        <Group gap={4} wrap="nowrap">
+        <Group gap={10} wrap="nowrap">
           <Tooltip label="新建书源">
             <ActionIcon
               aria-label="新建书源"
@@ -402,12 +403,7 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
               variant="subtle"
               onClick={handleImport}
             >
-              <span
-                aria-hidden="true"
-                style={{ fontFamily: '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"', fontSize: 19, lineHeight: 1 }}
-              >
-                📁
-              </span>
+              <img src={folderIcon} alt="" width={24} height={24} draggable={false} />
             </ActionIcon>
           </Tooltip>
           <Tooltip
@@ -425,7 +421,14 @@ export function SourceSidebar({ xs }: { xs?: XSControls }) {
               disabled={xs ? !xs.valid : !activeSourceId}
               onClick={() => (xs ? xs.save() : void saveActiveSource())}
             >
-              <IconDeviceFloppy size={18} />
+              <img
+                src={saveIcon}
+                alt=""
+                width={24}
+                height={24}
+                draggable={false}
+                style={{ opacity: (xs ? !xs.valid : !activeSourceId) ? 0.4 : 1 }}
+              />
             </ActionIcon>
           </Tooltip>
         </Group>

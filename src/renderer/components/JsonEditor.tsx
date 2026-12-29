@@ -10,7 +10,14 @@ import { basicSetup } from 'codemirror';
 import { json } from '@codemirror/lang-json';
 import { EditorView, hoverTooltip, keymap } from '@codemirror/view';
 import { Compartment, Prec } from '@codemirror/state';
-import { indentWithTab } from '@codemirror/commands';
+import {
+  indentWithTab,
+  undo,
+  redo,
+  undoDepth,
+  redoDepth,
+  selectAll,
+} from '@codemirror/commands';
 import {
   HighlightStyle,
   syntaxHighlighting,
@@ -109,7 +116,33 @@ export const JsonEditor = forwardRef<JsonEditorHandle, Props>(
             'aria-label': props.label,
             spellcheck: 'false',
           }),
-          Prec.high(keymap.of([indentWithTab])),
+          Prec.high(
+            keymap.of([indentWithTab, { key: 'Ctrl-Shift-z', run: redo }]),
+          ),
+          EditorView.domEventHandlers({
+            contextmenu(event, view) {
+              event.preventDefault();
+              view.focus();
+              const state = view.state;
+              void window.electron.ipcRenderer
+                .invoke('editor:menu', {
+                  undo: undoDepth(state) > 0,
+                  redo: redoDepth(state) > 0,
+                  selected: state.selection.ranges.some(
+                    (range) => !range.empty,
+                  ),
+                })
+                .then((action) => {
+                  if (editor.current !== view) return;
+                  if (action === 'undo') undo(view);
+                  if (action === 'redo') redo(view);
+                  if (action === 'all') selectAll(view);
+                  if (action === 'delete')
+                    view.dispatch(state.replaceSelection(''));
+                });
+              return true;
+            },
+          }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged || update.selectionSet) {
               const pos = update.state.selection.main.head;

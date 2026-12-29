@@ -26,7 +26,7 @@ function chooseLegacy(source:any){
  return selected===SourceFormat.Yiciyuan
 }
 import fs from 'fs';
-import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme } from 'electron';
+import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme, Menu } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
 // import MenuBuilder from './menu'; // 已禁用默认菜单
@@ -143,6 +143,25 @@ class AppUpdater {
 }
 
 let mainWindow: BrowserWindow | null = null;
+
+ipcMain.handle('editor:menu', (event, flags) => {
+  const win = mainWindow;
+  if (!win || event.sender !== win.webContents) return;
+  return new Promise<string>(resolve => {
+    const selected = !!flags.selected;
+    Menu.buildFromTemplate([
+      { label: '撤销', accelerator: 'CmdOrCtrl+Z', enabled: !!flags.undo, click: () => resolve('undo') },
+      { label: '重做', accelerator: 'CmdOrCtrl+Y', enabled: !!flags.redo, click: () => resolve('redo') },
+      { type: 'separator' },
+      { label: '剪切', role: 'cut', enabled: selected },
+      { label: '复制', role: 'copy', enabled: selected },
+      { label: '粘贴', role: 'paste' },
+      { label: '删除', enabled: selected, click: () => resolve('delete') },
+      { type: 'separator' },
+      { label: '全选', accelerator: 'CmdOrCtrl+A', click: () => resolve('all') },
+    ]).popup({ window: win, callback: () => resolve('') });
+  });
+});
 
 ipcMain.on('ipc-example', async (event, arg) => {
   const msgTemplate = (pingPong: string) => `IPC test: ${pingPong}`;

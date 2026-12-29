@@ -32,7 +32,21 @@
   color: var(--mantine-color-dimmed);
   border-right: 1px solid var(--mantine-color-default-border);
 }
-.json-host .cm-activeLine,
+/* CodeMirror draws selection rectangles underneath the text layer. */
+.json-host .cm-editor .cm-activeLine {
+  background: rgb(100 145 200 / 8%);
+}
+.json-host .cm-editor .cm-scroller .cm-selectionLayer .cm-selectionBackground {
+  background-color: #bddbff;
+}
+[data-mantine-color-scheme='dark']
+  .json-host
+  .cm-editor
+  .cm-scroller
+  .cm-selectionLayer
+  .cm-selectionBackground {
+  background-color: #345785;
+}
 .json-host .cm-activeLineGutter {
   background: var(--row-tint);
 }
