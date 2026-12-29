@@ -1,0 +1,55 @@
+name: Publish verified Windows artifact
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Windows Build and Release run on main
+        required: true
+        type: string
+      tag:
+        description: Existing version tag with a draft release
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify build provenance and tagged application sources
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          jq -e '.conclusion=="success" and .head_branch=="main" and .event=="workflow_dispatch" and .path==".github/workflows/publish.yml"' <<< "$run"
+          sha=$(jq -r .head_sha <<< "$run")
+          git merge-base --is-ancestor "$TAG" "$sha"
+          git diff --exit-code "$TAG" "$sha" -- . ':(exclude)pnpm-lock.yaml'
+          test "v$(git show "$TAG:release/app/package.json" | jq -r .version)" = "$TAG"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: files
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Check ZIP, update checksum and publish draft
+        run: |
+          file="files/SourceDebug-${TAG#v}-win-x64-portable.zip"
+          unzip -tq "$file"
+          unzip -Z1 "$file" | grep -Fx SourceDebug.exe
+          digest=$(sha256sum "$file" | cut -d' ' -f1)
+          gh release view "$TAG" --json body --jq .body | sed '/^SHA-256  /d' > notes.md
+          echo "SHA-256  $digest" >> notes.md
+          echo >> notes.md
+          echo "[GitHub Actions 构建记录](https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID)" >> notes.md
+          gh release upload "$TAG" "$file" --clobber
+          gh release edit "$TAG" --notes-file notes.md --draft=false --latest
