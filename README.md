@@ -202,17 +202,19 @@ src/
 
 MIT
 
-## charley008 分支 · v0.2.2
+## charley008 分支 · v0.2.3
 
 本分支基于 [Tthfyth/source](https://github.com/Tthfyth/source)，主要用于编写和调试书源。
 
 - **香色闺阁** 支持 JSON / XBS 导入导出、表格编辑、规则流程图、分类过滤器和字段提示。
 - **调试结果** 可切换可视化、解析结果与原始响应，按页查看请求和字段追踪。
 - **阅读书源** 改进 XPath 列表、正则替换与 JS 解析。搜索和发现支持指定页码、连续测试、重复页检测及调整解析上限。
+- **阅读书源录制** 可采集页面样本，结合内置知识库生成 AI 草稿，再逐步调试规则。
+- **网页登录** 配置登录网址后，可在独立窗口登录并同步 Cookie。普通 HTTP 与 WebView 共用该书源的会话。分享诊断前请检查其中的登录凭据。
 - **目录与正文** 阅读书源可将详情页用作目录，按书源规则合并同源分页。
 - **网络面板** 可筛选请求、调整列宽、查看请求与响应、TLS 信息和代理路径。
 - **错误排查** 保留 HTTP 失败响应，并提示重定向导致 POST 请求体丢失的情况。
 
-从 [v0.2.2 发布页](https://github.com/charley008/source/releases/tag/v0.2.2) 下载 Windows x64 免安装版。完整解压 ZIP 后运行 `SourceDebug.exe`，请保留同目录的资源文件。本分支仅发布 Windows x64 免安装包，macOS 和 Linux 用户可自行从源码构建。
+从 [v0.2.3 发布页](https://github.com/charley008/source/releases/tag/v0.2.3) 下载 Windows x64 免安装版。完整解压 ZIP 后运行 `SourceDebug.exe`，请保留同目录的资源文件。本分支仅发布 Windows x64 免安装包，macOS 和 Linux 用户可自行从源码构建。
 
 [香色闺阁书源规则说明](docs/香色闺阁书源规则说明.md) · [Legado 书源规则说明](docs/Legado书源规则说明.md) · [本分支提交记录](https://github.com/charley008/source/commits/main/)
