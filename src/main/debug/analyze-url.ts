@@ -1000,8 +1000,8 @@ export class AnalyzeUrl {
         // ==================== WebView ====================
         webView: (html: string | null, url: string | null, js: string | null) => {
           try {
-            const { webViewSyncCached } = require('./webview');
-            const result = webViewSyncCached(html, url, js, self.source?.getHeaderMap?.());
+            const { webViewSync } = require('./webview');
+            const result = webViewSync(html, url, js, self.source?.getHeaderMap?.());
             return result;
           } catch (e: any) {
             console.error('[JS] java.webView() error:', e.message);
@@ -1018,9 +1018,9 @@ export class AnalyzeUrl {
         },
         webViewGetSource: (html: string | null, url: string | null, js: string | null, sourceRegex: string) => {
           try {
-            const { webViewSyncCached } = require('./webview');
+            const { webViewSync } = require('./webview');
             // 对于资源嗅探，暂时使用普通 webView
-            return webViewSyncCached(html, url, js);
+            return webViewSync(html, url, js);
           } catch (e: any) {
             console.error('[JS] java.webViewGetSource() error:', e.message);
             return '';
@@ -1028,8 +1028,8 @@ export class AnalyzeUrl {
         },
         webViewGetOverrideUrl: (html: string | null, url: string | null, js: string | null, overrideUrlRegex: string) => {
           try {
-            const { webViewSyncCached } = require('./webview');
-            return webViewSyncCached(html, url, js);
+            const { webViewSync } = require('./webview');
+            return webViewSync(html, url, js);
           } catch (e: any) {
             console.error('[JS] java.webViewGetOverrideUrl() error:', e.message);
             return '';
@@ -1041,8 +1041,8 @@ export class AnalyzeUrl {
         },
         startBrowserAwait: (url: string, title: string, refetch?: boolean) => {
           try {
-            const { webViewSyncCached } = require('./webview');
-            const body = webViewSyncCached(null, url, null);
+            const { webViewSync } = require('./webview');
+            const body = webViewSync(null, url, null);
             return { body: () => body };
           } catch (e: any) {
             console.error('[JS] java.startBrowserAwait() error:', e.message);

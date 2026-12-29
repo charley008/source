@@ -1,3 +1,4 @@
+import { configureProxy } from './debug/source-proxy';
 import { app, BrowserWindow, ipcMain, Menu, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -204,6 +205,7 @@ export function registerSourceRecorder(mainWindow: () => BrowserWindow | null) {
       );
     }
     browser.focus();
+    await configureProxy(browser.webContents.session);
     await browser.loadURL(url.href);
   });
   register('focus', () => browser?.focus());
