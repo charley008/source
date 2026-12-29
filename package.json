@@ -138,6 +138,7 @@
     "immer": "^11.0.1",
     "jsonc-parser": "3.3.1",
     "jsonpath-plus": "^10.3.0",
+    "markdown-to-jsx": "9.12.1",
     "openai": "^6.9.1",
     "postcss": "^8.5.6",
     "postcss-preset-mantine": "^1.18.0",
@@ -161,6 +162,7 @@
     "@svgr/webpack": "^8.1.0",
     "@tailwindcss/postcss": "^4.1.17",
     "@teamsupercell/typings-for-css-modules-loader": "^2.5.2",
+    "@testing-library/dom": "10.4.1",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.2.0",
     "@types/jest": "^29.5.14",
@@ -179,7 +181,7 @@
     "css-loader": "^7.1.2",
     "css-minimizer-webpack-plugin": "^7.0.2",
     "detect-port": "^2.1.0",
-    "electron": "^35.0.2",
+    "electron": "45.8.2",
     "electron-builder": "^25.1.8",
     "electron-devtools-installer": "^4.0.0",
     "electronmon": "^2.0.3",
@@ -211,6 +213,7 @@
     "sass-loader": "^16.0.5",
     "style-loader": "^4.0.0",
     "tailwindcss": "^4.1.17",
+    "terser": "5.51.4",
     "terser-webpack-plugin": "^5.3.14",
     "ts-jest": "^29.2.6",
     "ts-loader": "^9.5.2",
@@ -318,7 +321,7 @@
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": ">=18.x",
+      "version": ">=22.12.0",
       "onFail": "error"
     }
   },

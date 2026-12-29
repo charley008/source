@@ -710,6 +710,15 @@ export function DebugPanel() {
               )}
             </Group>
 
+            {testResult?.error && !testResult.diagnosis && (
+              <Paper withBorder px="sm" py={6} mb="xs" role="alert">
+                <Text size="sm" c="red" style={{ overflowWrap: 'anywhere' }}>
+                  {testResult.error}
+                  {testResult.networkBody && testResult.error.includes('超时') &&
+                    '。已收到主文档，但页面未完成加载，可查看原始响应。'}
+                </Text>
+              </Paper>
+            )}
             {testResult?.diagnosis && (
               <Paper withBorder px="sm" py={6} mb="xs" role="status">
                 <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}

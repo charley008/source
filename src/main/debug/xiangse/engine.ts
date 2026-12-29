@@ -97,6 +97,7 @@ export class Engine {
       p.request.title = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(p.raw)?.[1];
       if (/<body[^>]*>\s*Access denied\.?\s*<\/body>/i.test(p.raw))
         throw Error('站点拒绝访问 · Access denied (HTTP ' + res.status + ')');
+      if (res.issue) throw Error(res.issue);
       if (res.status >= 400) throw Error('HTTP ' + res.status);
       // A verification script may replace the document before any book fields exist.
       if (

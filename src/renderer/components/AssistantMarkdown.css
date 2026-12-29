@@ -1,0 +1,124 @@
+.assistant-md {
+  --md-line: var(--mantine-color-default-border);
+  --md-bg: var(--mantine-color-default-hover);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  user-select: text;
+  min-width: 0;
+  container-type: inline-size;
+}
+.assistant-md :is(p, ul, ol, blockquote, pre, table) {
+  margin: 0;
+}
+.assistant-md :is(p, li) {
+  white-space: pre-line;
+}
+.assistant-md :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.05em;
+  font-weight: 650;
+  line-height: 1.45;
+  margin: 1.15em 0 0.35em;
+}
+.assistant-md h1 {
+  font-size: 1.3em;
+}
+.assistant-md h2 {
+  font-size: 1.17em;
+}
+.assistant-md > div > :first-child {
+  margin-top: 0;
+}
+.assistant-md > div > * + :not(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0.65em;
+}
+.assistant-md :is(ul, ol) {
+  padding-left: 1.55em;
+  white-space: normal;
+}
+.assistant-md ul {
+  list-style: disc outside;
+}
+.assistant-md ol {
+  list-style: decimal outside;
+}
+.assistant-md li + li {
+  margin-top: 0.25em;
+}
+.assistant-md blockquote {
+  border-left: 3px solid var(--md-line);
+  padding-left: 0.8em;
+  color: var(--mantine-color-dimmed);
+}
+.assistant-md hr {
+  border: 0;
+  border-top: 1px solid var(--md-line);
+  margin: 1em 0;
+}
+.assistant-md a {
+  color: light-dark(#1765ac, #82bfff);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.assistant-md code {
+  font:
+    0.92em/1.6 Consolas,
+    monospace;
+}
+.assistant-md :not(pre) > code {
+  background: var(--md-bg);
+  padding: 0.12em 0.34em;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+.assistant-md :is(.assistant-table, .assistant-code) {
+  border: 1px solid var(--md-line);
+  border-radius: 8px;
+  overflow: auto;
+  max-width: 100%;
+}
+.assistant-md table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.95em;
+}
+.assistant-md :is(th, td) {
+  padding: 5px 9px;
+  border: 1px solid var(--md-line);
+  min-width: 6em;
+  text-align: left;
+  vertical-align: top;
+}
+.assistant-md th,
+.assistant-code > div {
+  background: var(--md-bg);
+  font-weight: 600;
+}
+.assistant-code > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}
+.assistant-code button {
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  font: inherit;
+  padding: 3px;
+}
+.assistant-code button:hover {
+  color: var(--mantine-color-text);
+}
+.assistant-md .assistant-code pre {
+  padding: 10px;
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  max-height: 45vh;
+  color: inherit;
+  background: transparent;
+}

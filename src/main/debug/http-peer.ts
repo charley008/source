@@ -1,9 +1,11 @@
+import { socketDetails } from './connection-details';
+import type { Flow } from '../../shared/traffic';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { subscribe } from 'node:diagnostics_channel';
 import type { ClientRequest } from 'node:http';
 import { isIP, type Socket } from 'node:net';
 
-type Peer = { ip: string; port: number };
+type Peer = Partial<Flow> & { ip: string; port: number };
 const owners = new AsyncLocalStorage<() => ((p: Peer) => void) | undefined>();
 const peers = new WeakMap<Socket, Peer>();
 
@@ -37,6 +39,11 @@ subscribe('http.client.request.start', (event) => {
       send(peer);
     }
   };
+  req.once('response', () => {
+    const peer = peers.get(socket);
+    if (peer)
+      send({ ...peer, ...socketDetails(socket), reused: req.reusedSocket });
+  });
   if (socket.connecting) {
     socket.once('connect', capture);
   } else capture();
@@ -47,3 +54,20 @@ export function withPeer<T>(
 ) {
   return owners.run(owner, fn);
 }
+
+// Undici can send a queued request on a different async context.
+const requests = new WeakMap<object, (p: Peer) => void>();
+subscribe('undici:request:create', (event) => {
+  const send = owners.getStore()?.();
+  if (send) requests.set((event as { request: object }).request, send);
+});
+subscribe('undici:client:sendHeaders', (event) => {
+  const { request, socket } = event as { request: object; socket: Socket };
+  const send = requests.get(request);
+  if (send && socket.remoteAddress && socket.remotePort)
+    send({
+      ip: socket.remoteAddress,
+      port: socket.remotePort,
+      ...socketDetails(socket),
+    });
+});

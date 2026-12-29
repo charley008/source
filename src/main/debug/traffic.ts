@@ -1,3 +1,4 @@
+import { chromiumDetails } from './connection-details';
 import * as iconv from 'iconv-lite';
 import { randomUUID } from 'node:crypto';
 import type { Flow, Update, Fields } from '../../shared/traffic';
@@ -97,6 +98,7 @@ export function observeWebView(
   const pending = new Set<Promise<void>>();
   const response = (r: any) => ({
     status: r.status,
+    ...chromiumDetails(r),
     protocol: r.protocol,
     ip: r.remoteIPAddress,
     port: r.remotePort,

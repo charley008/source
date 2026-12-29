@@ -14,6 +14,7 @@ export interface WebViewResult {
 }
 
 export interface WebViewOptions {
+  hasStaticContent?: (html: string) => boolean;
   trace?: (message: string) => void;
   javaScript?: string;
   headers?: Record<string, string>;
@@ -56,6 +57,9 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
   let documentId: string | undefined;
   let rawBody: Promise<string | undefined> | undefined;
   let capturedBody: string | undefined;
+  let contentTimer: ReturnType<typeof setTimeout> | undefined;
+  let useDocument!: (html: string) => void;
+  const readyDocument = new Promise<string>(resolve => { useDocument = resolve; });
   let body: string | undefined;
   let finalUrl = url;
 
@@ -112,7 +116,7 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
         statusCode = event.response.status;
         for (const [name, value] of Object.entries(event.response.headers)) {
           const key = name.toLowerCase();
-          if (['content-type', 'content-length', 'x-challenge'].includes(key)) {
+          if (['content-type', 'content-length', 'x-challenge', 'cf-mitigated', 'cf-ray', 'retry-after'].includes(key)) {
             responseHeaders[key] = String(value);
           }
         }
@@ -124,6 +128,18 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
             ? Buffer.from(result.body, 'base64').toString('utf8') : result.body as string)
           .then(text => {
             if (documentId === completed) capturedBody = text;
+            if (options.hasStaticContent && documentId === completed && statusCode === 200 &&
+                !responseHeaders['x-challenge'] && !javaScript && !options.html) {
+              clearTimeout(contentTimer);
+              contentTimer = setTimeout(() => {
+                if (documentId !== completed || loadedAt || !text) return;
+                try {
+                  if (options.hasStaticContent?.(text)) useDocument(text);
+                } catch {
+                  // Leave unsupported selectors to the regular rule parser.
+                }
+              }, 4000);
+            }
             return text;
           })
           .catch(() => undefined);
@@ -142,11 +158,19 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
       const loaded = new Promise<void>(resolve => { finish = resolve; });
       contents.once('did-finish-load', finish);
       try {
-        await contents.loadURL(url, { userAgent, extraHeaders: extraHeaders.join('\n') });
-      } catch (error) {
-        // Normal page scripts can start a new navigation before loadURL settles.
-        if (!String(error).includes('ERR_ABORTED')) throw error;
-        await loaded;
+        const navigation = contents.loadURL(url, { userAgent, extraHeaders: extraHeaders.join('\n') })
+          .catch(error => {
+            // Normal page scripts can start a new navigation before loadURL settles.
+            if (!String(error).includes('ERR_ABORTED')) throw error;
+            return loaded;
+          });
+        const snapshot = await Promise.race([navigation, readyDocument]);
+        if (snapshot && snapshot === capturedBody) {
+          trace?.('主文档已完整返回并匹配正文，页面仍在加载，使用原始 HTML 解析正文');
+          body = snapshot;
+          return;
+        }
+        if (snapshot) await navigation;
       } finally {
         contents.removeListener('did-finish-load', finish);
       }
@@ -192,6 +216,7 @@ export async function renderElectronWebView(options: WebViewOptions): Promise<We
     };
   } finally {
     clearTimeout(timer);
+    clearTimeout(contentTimer);
     const end = Date.now();
     const timing = [
       '总计 ' + (end-started) + ' ms',

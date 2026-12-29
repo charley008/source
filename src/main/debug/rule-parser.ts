@@ -1,3 +1,4 @@
+import { socketDetails } from './connection-details';
 import {begin,fields} from './traffic';
 import {execFileSync} from 'node:child_process';
 /**
@@ -125,6 +126,7 @@ export function asyncHttpRequest(
       };
 
       const req = lib.request(requestOptions, (res) => {
+        if (res.socket) flow.update(socketDetails(res.socket));
         let data = '';
         res.setEncoding('utf8');
         res.on('data', (chunk) => (data += chunk));

@@ -1,5 +1,7 @@
+import { accessIssue } from '../../shared/accessIssue';
 import { sourceDomain, matchesDomain } from '../../shared/networkDomain';
 import {
+  useRef,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -65,6 +67,7 @@ const size = (n?: number) =>
   n === undefined ? '—' : n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB';
 const time = (f: Flow) => (f.ms === undefined ? '等待中' : f.ms + ' ms');
 const bad = (f: Flow) =>
+  !!accessIssue(f.status || 0, f.response) ||
   !!f.error ||
   (f.status || 0) >= 400 ||
   !!f.response['x-challenge'] ||
@@ -121,6 +124,163 @@ function Tabs({
     </div>
   );
 }
+const defaults = [
+  52, 76, 350, 64, 84, 110, 160, 90, 82, 80, 115, 144, 150, 235,
+];
+function sizes(key: string, fallback: number[]) {
+  try {
+    const a = JSON.parse(localStorage.getItem('network.' + key) || 'null');
+    if (
+      Array.isArray(a) &&
+      a.length === fallback.length &&
+      a.every((n) => Number.isFinite(n) && n > 0 && n <= 10000)
+    )
+      return a as number[];
+  } catch {}
+  return fallback;
+}
+function save(key: string, a: number[]) {
+  if (a.every((n) => n > 0))
+    localStorage.setItem('network.' + key, JSON.stringify(a));
+}
+
+function Columns({
+  widths,
+  change,
+}: {
+  widths: number[];
+  change: (a: number[]) => void;
+}) {
+  const drag = useRef({ x: 0, w: 0 });
+  return (
+    <thead>
+      <tr>
+        {[
+          'ID',
+          '方法',
+          '网址',
+          '状态',
+          '类型',
+          '来源',
+          '远程地址',
+          '耗时',
+          '大小',
+          '协议',
+          '开始时间',
+          '内容类型',
+          '代理',
+          '诊断',
+        ].map((name, i) => {
+          const resize = (width: number, store = false) => {
+            const next = widths.slice();
+            next[i] = Math.min(3000, Math.max(42, Math.round(width)));
+            change(next);
+            if (store) save('columns', next);
+          };
+          return (
+            <th key={name} style={{ width: widths[i] }} title={name}>
+              {name}
+              <span
+                role="separator"
+                tabIndex={0}
+                aria-label={name + '列宽'}
+                aria-orientation="vertical"
+                aria-valuenow={widths[i]}
+                aria-valuemin={42}
+                aria-valuemax={3000}
+                title="拖动调整列宽，双击恢复默认"
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  drag.current = { x: e.clientX, w: widths[i] };
+                }}
+                onPointerMove={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId))
+                    resize(drag.current.w + e.clientX - drag.current.x);
+                }}
+                onPointerUp={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId))
+                    resize(drag.current.w + e.clientX - drag.current.x, true);
+                }}
+                onDoubleClick={() => resize(defaults[i], true)}
+                onKeyDown={(e) => {
+                  if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) {
+                    e.preventDefault();
+                    resize(
+                      e.key === 'Home'
+                        ? defaults[i]
+                        : widths[i] + (e.key === 'ArrowRight' ? 10 : -10),
+                      true,
+                    );
+                  }
+                }}
+              />
+            </th>
+          );
+        })}
+        <th aria-hidden="true" />
+      </tr>
+    </thead>
+  );
+}
+
+function Connection({ f }: { f: Flow }) {
+  const t = f.tls;
+  const fields = (a: [string, string | undefined][]) => {
+    const rows = a.filter((p): p is [string, string] => !!p[1]);
+    return rows.length ? pairs(rows) : null;
+  };
+  return (
+    <>
+      {fields([
+        ['本地地址', f.local && f.local + ':' + f.localPort],
+        ['连接 ID', f.connectionId?.toString()],
+        ['复用连接', f.reused == null ? undefined : f.reused ? '是' : '否'],
+        ['Ray ID', f.response['cf-ray']],
+        ['验证标记', f.response['cf-mitigated']],
+        ['Retry-After', f.response['retry-after']],
+      ])}
+      {t ? (
+        <>
+          <details open>
+            <summary>TLS</summary>
+            {fields([
+              ['版本', t.version],
+              ['SNI', t.sni],
+              ['协商 ALPN', t.alpn],
+              ['密码套件', t.cipher],
+              ['密钥交换', t.exchange],
+              ['协商组', t.group],
+              ['连接安全状态', t.state],
+              ['证书验证', t.verified],
+            ])}
+          </details>
+          <details>
+            <summary>服务器证书</summary>
+            {fields([
+              ['主体', t.subject],
+              ['颁发者', t.issuer],
+              ['生效时间', t.from],
+              ['到期时间', t.until],
+              ['SHA-256', t.fingerprint],
+              ['备用名称', t.names?.join('\n')],
+            ])}
+          </details>
+        </>
+      ) : (
+        f.url.startsWith('https:') && <p>当前请求未提供 TLS 详情</p>
+      )}
+      {!!f.spans?.length && (
+        <details open>
+          <summary>连接耗时</summary>
+          {pairs(f.spans.map(([k, v]) => [k, v.toFixed(1) + ' ms']))}
+        </details>
+      )}
+    </>
+  );
+}
+
 function Details({
   f,
   reveal,
@@ -158,112 +318,128 @@ function Details({
   const status = [f.protocol, f.status].filter(Boolean).join(' ');
   return (
     <div className="net-details">
-      <section>
-        <header>
-          <button title="关闭详情" onClick={close}>
-            <IconX size={15} />
-          </button>
-          <Tabs
-            tabs={[
-              '总览',
-              '原始',
-              '参数 (' + params.length + ')',
-              '请求头 (' + Object.keys(f.request).length + ')',
-              '请求体',
-              'Cookies (' + cookies.length + ')',
-            ]}
-            value={req}
-            select={request}
-          />
-        </header>
-        <article key={f.id + req}>
-          {req === 0 ? (
-            <>
-              <strong>{f.method}</strong> {url}
-              {pairs([
-                ['状态', state(f) + ' · ' + (f.status ?? '—')],
-                [
-                  '开始时间',
-                  new Date(f.start).toLocaleTimeString('zh-CN', {
-                    hour12: false,
-                  }) +
-                    '.' +
-                    String(f.start % 1000).padStart(3, '0'),
-                ],
-                ['来源', f.source + ' · ' + f.kind],
-                ...(f.timing
-                  ? [['WebView', f.timing] as [string, string]]
-                  : []),
-                ['耗时 / 大小', time(f) + ' / ' + size(f.size)],
-                ['代理', f.proxy || '—'],
-                ['协议', f.protocol || '—'],
-                [
-                  '服务器地址',
-                  f.ip ? f.ip + (f.port ? ':' + f.port : '') : '—',
-                ],
-                ['Content-Type', f.response['content-type'] || '—'],
-              ])}
-            </>
-          ) : req === 1 ? (
-            <pre>
-              {[
-                f.method + ' ' + url,
-                headerLines(f.request, reveal),
-                '',
-                raw(f.payload),
-              ].join('\n')}
-            </pre>
-          ) : req === 2 ? (
-            pairs(params)
-          ) : req === 3 ? (
-            pairs(headers(f.request))
-          ) : req === 4 ? (
-            <pre>{text(f.payload)}</pre>
-          ) : (
-            pairs(cookies)
-          )}
-        </article>
-      </section>
-      <section>
-        <header>
-          <Tabs
-            tabs={[
-              '原始',
-              '响应头 (' + Object.keys(f.response).length + ')',
-              '响应体',
-            ]}
-            value={res}
-            select={response}
-          />
-          <strong className={bad(f) ? 'net-error' : ''}>{status}</strong>
-        </header>
-        <article key={f.id + res}>
-          {(f.error || f.note || f.response['x-challenge']) && (
-            <div className="net-warning">
-              {[
-                f.error,
-                f.note,
-                f.response['x-challenge'] &&
-                  'x-challenge = ' + f.response['x-challenge'],
-              ]
-                .filter(Boolean)
-                .map((v) => raw(v))
-                .join(' · ')}
-            </div>
-          )}
-          {res === 0 ? (
-            <pre>
-              {[status, headerLines(f.response, reveal), '', raw(f.body)].join(
-                '\n',
-              )}
-            </pre>
-          ) : res === 1 ? (
-            pairs(headers(f.response))
-          ) : (
-            <pre>{text(f.body ?? f.rendered)}</pre>
-          )}
-        </article>
-      </section>
+      <Allotment
+        vertical
+        minSize={48}
+        defaultSizes={sizes('vertical', [1, 1])}
+        onDragEnd={(a) => save('vertical', a)}
+      >
+        <section>
+          <header>
+            <button title="关闭详情" onClick={close}>
+              <IconX size={15} />
+            </button>
+            <Tabs
+              tabs={[
+                '总览',
+                '原始',
+                '参数 (' + params.length + ')',
+                '请求头 (' + Object.keys(f.request).length + ')',
+                '请求体',
+                'Cookies (' + cookies.length + ')',
+              ]}
+              value={req}
+              select={request}
+            />
+          </header>
+          <article key={f.id + req}>
+            {req === 0 ? (
+              <>
+                <strong>{f.method}</strong> {url}
+                {pairs([
+                  ['状态', state(f) + ' · ' + (f.status ?? '—')],
+                  [
+                    '开始时间',
+                    new Date(f.start).toLocaleTimeString('zh-CN', {
+                      hour12: false,
+                    }) +
+                      '.' +
+                      String(f.start % 1000).padStart(3, '0'),
+                  ],
+                  ['来源', f.source + ' · ' + f.kind],
+                  ...(f.timing
+                    ? [['WebView', f.timing] as [string, string]]
+                    : []),
+                  ['耗时 / 大小', time(f) + ' / ' + size(f.size)],
+                  ['代理', f.proxy || '—'],
+                  ['协议', f.protocol || '—'],
+                  [
+                    '服务器地址',
+                    f.ip ? f.ip + (f.port ? ':' + f.port : '') : '—',
+                  ],
+                  ['Content-Type', f.response['content-type'] || '—'],
+                ])}
+                {accessIssue(f.status || 0, f.response) && (
+                  <div className="net-warning">
+                    {accessIssue(f.status || 0, f.response)}
+                  </div>
+                )}
+                <Connection f={f} />
+              </>
+            ) : req === 1 ? (
+              <pre>
+                {[
+                  f.method + ' ' + url,
+                  headerLines(f.request, reveal),
+                  '',
+                  raw(f.payload),
+                ].join('\n')}
+              </pre>
+            ) : req === 2 ? (
+              pairs(params)
+            ) : req === 3 ? (
+              pairs(headers(f.request))
+            ) : req === 4 ? (
+              <pre>{text(f.payload)}</pre>
+            ) : (
+              pairs(cookies)
+            )}
+          </article>
+        </section>
+        <section>
+          <header>
+            <Tabs
+              tabs={[
+                '原始',
+                '响应头 (' + Object.keys(f.response).length + ')',
+                '响应体',
+              ]}
+              value={res}
+              select={response}
+            />
+            <strong className={bad(f) ? 'net-error' : ''}>{status}</strong>
+          </header>
+          <article key={f.id + res}>
+            {(f.error || f.note || f.response['x-challenge']) && (
+              <div className="net-warning">
+                {[
+                  f.error,
+                  f.note,
+                  f.response['x-challenge'] &&
+                    'x-challenge = ' + f.response['x-challenge'],
+                ]
+                  .filter(Boolean)
+                  .map((v) => raw(v))
+                  .join(' · ')}
+              </div>
+            )}
+            {res === 0 ? (
+              <pre>
+                {[
+                  status,
+                  headerLines(f.response, reveal),
+                  '',
+                  raw(f.body),
+                ].join('\n')}
+              </pre>
+            ) : res === 1 ? (
+              pairs(headers(f.response))
+            ) : (
+              <pre>{text(f.body ?? f.rendered)}</pre>
+            )}
+          </article>
+        </section>
+      </Allotment>
     </div>
   );
 }
@@ -274,6 +450,7 @@ export function NetworkPanel({
   children: ReactNode;
   sourceUrl: string;
 }) {
+  const [widths, change] = useState(() => sizes('columns', defaults));
   const domain = sourceDomain(sourceUrl);
   const [allHosts, setAllHosts] = useState(false);
   const data = useSyncExternalStore(subscribe, () => rows);
@@ -344,29 +521,13 @@ export function NetworkPanel({
   }
   const table = (
     <div className="net-scroll">
-      <table>
-        <thead>
-          <tr>
-            {[
-              'ID',
-              '方法',
-              '网址',
-              '状态',
-              '类型',
-              '来源',
-              '远程地址',
-              '耗时',
-              '大小',
-              '协议',
-              '开始时间',
-              '内容类型',
-              '代理',
-              '诊断',
-            ].map((k) => (
-              <th key={k}>{k}</th>
-            ))}
-          </tr>
-        </thead>
+      <table
+        style={{
+          width: widths.reduce((a, b) => a + b, 0) + 1,
+          minWidth: '100%',
+        }}
+      >
+        <Columns widths={widths} change={change} />
         <tbody>
           {list.map((r) => {
             const remote = r.ip
@@ -375,6 +536,7 @@ export function NetworkPanel({
               : '—';
             const mime = r.response['content-type']?.split(';')[0] || '—';
             const diag =
+              accessIssue(r.status || 0, r.response) ||
               r.error ||
               r.note ||
               r.response['x-challenge'] ||
@@ -411,6 +573,7 @@ export function NetworkPanel({
                 <td title={mime}>{mime}</td>
                 <td title={r.proxy}>{r.proxy || '—'}</td>
                 <td title={summary}>{summary || '—'}</td>
+                <td aria-hidden="true" />
               </tr>
             );
           })}
@@ -509,9 +672,17 @@ export function NetworkPanel({
         </button>
       </div>
       <div className="net-work" hidden={!!mode}>
-        <Allotment>
+        <Allotment onDragEnd={(a) => save('horizontal', a)}>
           <Allotment.Pane minSize={210}>{table}</Allotment.Pane>
-          <Allotment.Pane visible={!!f} preferredSize="54%" minSize={350}>
+          <Allotment.Pane
+            visible={!!f}
+            preferredSize={
+              sizes('horizontal', [1, 1])[1] === 1
+                ? '54%'
+                : sizes('horizontal', [1, 1])[1]
+            }
+            minSize={250}
+          >
             {f && <Details f={f} reveal={visible} close={() => pick('')} />}
           </Allotment.Pane>
         </Allotment>

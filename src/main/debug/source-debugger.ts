@@ -1,3 +1,4 @@
+import { accessIssue } from '../../shared/accessIssue';
 /**
  * 书源调试器
  * 核心调试引擎，执行书源规则并返回结果
@@ -215,13 +216,21 @@ export class SourceDebugger {
   private async renderUrl(url: string, headers: Record<string, string>, options: {
     webJs?: string | null;
     webViewDelayTime?: number;
-  }): Promise<RequestResult> {
+  }, contentRule?: string): Promise<RequestResult> {
     const { renderElectronWebView } = require('./electron-webview') as typeof import('./electron-webview');
     const delay = options.webViewDelayTime;
     const delayTime = typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
       ? Math.min(delay, 60000) : 2000;
     this.log('info', 'request', 'Electron WebView 等待 ' + delayTime + 'ms，' + (options.webJs ? '执行书源 webJs' : '读取页面'));
+    // Only static CSS text rules can safely use a completed main document
+    // while subresources are still pending. Respect explicit rendering options.
+    const selector = !options.webJs && delay == null
+      ? contentRule?.match(/^@css:([^@]+)@text$/)?.[1] : undefined;
     return this.webViewResponse(await renderElectronWebView({
+      hasStaticContent: selector ? html => {
+        const $ = require('cheerio').load(html);
+        return !!$(selector).text().trim();
+      } : undefined,
       url, sourceKey: this.source.bookSourceUrl, headers, delayTime, javaScript: options.webJs || undefined,
       trace: message => this.log('info', 'request', message),
     }));
@@ -238,7 +247,7 @@ export class SourceDebugger {
         : '未返回预期内容。')
       : !result.success ? result.error || 'WebView 加载失败'
       : !result.statusCode ? '未获取到 WebView 响应状态'
-      : result.statusCode >= 400 ? 'HTTP ' + result.statusCode : undefined;
+      : accessIssue(result.statusCode, result.headers || {}) || (result.statusCode >= 400 ? 'HTTP ' + result.statusCode : undefined);
     return {
       success: !error,
       error,
@@ -1464,7 +1473,7 @@ export class SourceDebugger {
       const headers = { ...this.getHeaders(), ...customHeaders };
       
       if (useWebView) {
-        requestResult = await this.renderUrl(url, headers, viewOptions);
+        requestResult = await this.renderUrl(url, headers, viewOptions, this.source.ruleContent?.content);
       } else {
         requestResult = await httpRequest({
           url,

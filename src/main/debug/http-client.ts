@@ -1,3 +1,4 @@
+import { accessIssue } from '../../shared/accessIssue';
 import { resolveRoute } from './source-proxy';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -271,10 +272,11 @@ export async function httpRequest(
     const req = response.request;
     flow.finish({status: response.status, response: fields(response.headers), body, size: response.data.length,
       request: fields(req?.getHeaders?.() || config.headers), protocol: req?.res?.httpVersion && 'HTTP/' + req.res.httpVersion});
-    const success = response.status >= 200 && response.status < 400;
+    const issue = accessIssue(response.status, headers);
+    const success = !issue && response.status >= 200 && response.status < 400;
     return {
       success,
-      error: success ? undefined : `HTTP ${response.status} ${response.statusText || ""}`.trim(),
+      error: success ? undefined : issue || `HTTP ${response.status} ${response.statusText || ""}`.trim(),
       statusCode: response.status,
       headers,
       body,

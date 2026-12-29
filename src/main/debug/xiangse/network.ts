@@ -1,4 +1,6 @@
+import { accessIssue } from '../../../shared/accessIssue';
 import { ProxyAgent } from 'undici';
+import { withPeer } from '../http-peer';
 import { begin, fields } from '../traffic';
 import { createHash } from 'node:crypto';
 import iconv from 'iconv-lite';
@@ -156,6 +158,7 @@ export async function build(t: Task, c: Dict, params: Dict) {
   };
 }
 type Snapshot = {
+  issue?: string;
   raw: string;
   final: string;
   status: number;
@@ -231,14 +234,14 @@ export class Network {
         const proxy=await this.route?.(url);
         flow.update({proxy:proxy || '直连'});
         if(proxy) dispatcher=new ProxyAgent(proxy);
-        const res = await fetch(url, {
+        const res = await withPeer(() => flow.update, () => fetch(url, {
           ...(dispatcher ? {dispatcher} : {}),
           method,
           headers: h,
           body,
           redirect: 'manual',
           signal,
-        });
+        }));
         const response = fields(Object.fromEntries(res.headers.entries()));
         if (res.headers.has('set-cookie'))
           response['set-cookie'] = res.headers.getSetCookie().join('\n');
@@ -297,6 +300,7 @@ export class Network {
           )?.[1] ||
           'utf8';
         const saved = {
+          issue: accessIssue(res.status, response),
           raw: iconv.decode(bytes, encoding),
           final: res.url,
           status: res.status,

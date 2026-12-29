@@ -14,6 +14,27 @@ export interface Flow {
   status?: number;
   proxy?: string;
   protocol?: string;
+  local?: string;
+  localPort?: number;
+  reused?: boolean;
+  connectionId?: number;
+  spans?: [string, number][];
+  tls?: {
+    version?: string;
+    sni?: string;
+    alpn?: string;
+    cipher?: string;
+    exchange?: string;
+    group?: string;
+    subject?: string;
+    issuer?: string;
+    from?: string;
+    until?: string;
+    fingerprint?: string;
+    names?: string[];
+    state?: string;
+    verified?: string;
+  };
   ip?: string;
   port?: number;
   size?: number;

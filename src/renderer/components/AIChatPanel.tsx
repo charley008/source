@@ -35,6 +35,7 @@ import {
 } from '@tabler/icons-react';
 import { sourceId, useBookSourceStore } from '../stores/bookSourceStore';
 import { AISettingsPanel } from './AISettingsPanel';
+import { AssistantMarkdown } from './AssistantMarkdown';
 
 // 声明全局 aiApi
 declare global {
@@ -572,6 +573,7 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
               key={message.id}
               gap="sm"
               align="flex-start"
+              wrap="nowrap"
               style={{ flexDirection: message.role === 'user' ? 'row-reverse' : 'row' }}
             >
               <Box
@@ -598,17 +600,23 @@ export function AIChatPanel({ xiangse = false, getSummary, onCreate }: {
               <Paper
                 p="sm"
                 radius="lg"
-                maw="85%"
+                maw={message.role === 'assistant' ? '100%' : '85%'}
                 style={(theme) => ({
+                  minWidth: 0,
+                  flex: message.role === 'assistant' ? 1 : undefined,
                   backgroundColor: message.role === 'assistant'
                     ? 'transparent'
                     : 'var(--mantine-color-brand-light)',
                   color: 'var(--mantine-color-text)',
                 })}
               >
-                <Text size="sm" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
-                  {message.content}
-                </Text>
+                {message.role === 'assistant' ? (
+                  <AssistantMarkdown text={message.content} />
+                ) : (
+                  <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.6 }}>
+                    {message.content}
+                  </Text>
+                )}
                 {message.generated && onCreate && (
                   <Button mt="xs" size="xs" onClick={() => onCreate(message.generated!)}>
                     在香色编辑器中新建
