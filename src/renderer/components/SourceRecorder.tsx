@@ -61,6 +61,13 @@ export function SourceRecorder({ showTester }: { showTester?: () => void }) {
     }
   }
 
+  function resetRecording() {
+    setPages({});
+    setDraft('');
+    setPreview(false);
+    setError('');
+  }
+
   function open() {
     setOpened(true);
     if (!knowledge) {
@@ -122,13 +129,18 @@ export function SourceRecorder({ showTester }: { showTester?: () => void }) {
               placeholder="https://example.org"
               style={{ flex: 1 }}
               value={address}
-              onChange={(event) => setAddress(event.currentTarget.value)}
+              disabled={busy}
+              onChange={(event) => {
+                setAddress(event.currentTarget.value);
+                setDraft('');
+              }}
             />
             <Button
               disabled={busy || !address.trim()}
               onClick={() =>
                 void perform(async () => {
                   await invoke('open', address.trim());
+                  resetRecording();
                 })
               }
             >
@@ -137,6 +149,9 @@ export function SourceRecorder({ showTester }: { showTester?: () => void }) {
             <Button variant="default" onClick={() => void invoke('focus')}>
               返回网页
             </Button>
+            <Button variant="subtle" disabled={busy} onClick={resetRecording}>
+              重新录制
+            </Button>
           </Group>
           <Text size="sm" c="dimmed">
             在浏览窗口手动操作。到达一个步骤后，点窗口菜单里的「标记当前页面」回到这里，再选择对应阶段。详情和目录在同一页时，可以分别标记。
@@ -144,7 +159,11 @@ export function SourceRecorder({ showTester }: { showTester?: () => void }) {
           <TextInput
             label="录制时使用的搜索词"
             value={keyword}
-            onChange={(event) => setKeyword(event.currentTarget.value)}
+            disabled={busy}
+            onChange={(event) => {
+              setKeyword(event.currentTarget.value);
+              setDraft('');
+            }}
           />
           {stages.map((stage) => (
             <Group key={stage} justify="space-between" wrap="nowrap">
@@ -158,7 +177,13 @@ export function SourceRecorder({ showTester }: { showTester?: () => void }) {
                 onClick={() =>
                   void perform(async () => {
                     const page = (await invoke('capture')) as CapturedPage;
-                    setPages((previous) => ({ ...previous, [stage]: page }));
+                    setPages((previous) => {
+                      const next = { ...previous, [stage]: page };
+                      for (const later of stages.slice(stages.indexOf(stage) + 1)) {
+                        delete next[later];
+                      }
+                      return next;
+                    });
                     setDraft('');
                   })
                 }

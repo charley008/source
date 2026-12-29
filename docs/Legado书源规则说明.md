@@ -568,13 +568,13 @@ javascript 复制代码
 ## 7、书源之「目录」
 *   **目录列表规则 (chapterList)**
     首字符使用负号（一）可使列表反序
-*   **章节名称规则 (ruleChapterName)**
+*   **章节名称规则 (chapterName)**
 *   **章节 URL 规则 (chapterUrl)**
 *   **VIP 标识 (isVip)**
     当结果为 null、false、0、"" 时为非 VIP
 *   **章节信息 (ChapterInfo)**
     可调用 `java.timeFormat(timestamp: Long)` 将时间戳转为 `yyyy/MM/dd HH:mm` 格式的时间
-*   **目录下一页规则 (nextToCUrl)**
+*   **目录下一页规则 (nextTocUrl)**
     支持单个 url，支持 url 数组
     js 中返回 `[]` 或 `null` 或 `""` 时停止加载下一页
 
@@ -766,7 +766,7 @@ let options = {
         "chapterList": ":href=\"((/chapter/{^\"}*)\"{^>}*)<{^<}*)</a>{^<}*)\"",
         "chapterName": "$2",
         "chapterUrl": "$1,{\"webView\":true}",
-        "nextToCUrl": "/strong/following-sibling::a/@href",
+        "nextTocUrl": "/strong/following-sibling::a/@href",
         "updateTime": "$3"
     },
 
@@ -926,7 +926,7 @@ let options = {
         "chapterList": "-:<li><a[A\"]+\"([A\"]*)\">([A<]*)",
         "chapterName": "$2",
         "chapterUrl": "$1",
-        "nextToCUrl": ""
+        "nextTocUrl": ""
     },
 
     "searchUrl": "/modules/article/search.php?searchkey={{key}}&submit=&page={{page}},{ \n \"charset\": \"gbk\"\n}",

@@ -46,8 +46,21 @@ export function parseRecordingDraft(reply: string, searchUrl: string) {
     typeof draft?.searchUrl !== 'string' ||
     !draft.searchUrl.trim() ||
     !draft.ruleSearch ||
-    typeof draft.ruleSearch !== 'object'
+    typeof draft.ruleSearch !== 'object' ||
+    Array.isArray(draft.ruleSearch)
   )
     throw new Error('AI 返回的 JSON 缺少书源名称、同源地址或搜索规则');
+  for (const key of ['bookList', 'name', 'bookUrl']) {
+    const value = draft.ruleSearch[key];
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new Error('搜索规则缺少 ruleSearch.' + key);
+    }
+  }
+  for (const key of ['ruleBookInfo', 'ruleToc', 'ruleContent']) {
+    const rule = draft[key];
+    if (rule != null && (typeof rule !== 'object' || Array.isArray(rule))) {
+      throw new Error(key + ' 应为 JSON 对象');
+    }
+  }
   return JSON.stringify(draft, null, 2);
 }
