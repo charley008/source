@@ -1,3 +1,4 @@
+import { isWebLogin } from '../../shared/webLogin';
 import type { Action, Dict } from '../../shared/xiangse';
 export type XSHistoryItem = {
   action: Action;
@@ -598,7 +599,7 @@ export const useBookSourceStore = create<BookSourceState>()(
           key = crypto.randomUUID();
           debugSessions.set(entry, key);
         }
-        currentSource.__debugSession = key;
+        currentSource.__debugSession = isWebLogin(currentSource.loginUrl) ? state.activeSourceId : key;
       } else {
         delete currentSource.__debugSession;
       }

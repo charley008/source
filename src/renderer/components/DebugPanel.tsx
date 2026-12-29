@@ -1,3 +1,4 @@
+import { isWebLogin } from '../../shared/webLogin';
 import { ChapterPreview, ParsedField } from './ResultPreview';
 import { TestHistoryMenu } from './TestHistoryMenu';
 import { detectSourceFormat, SourceFormat } from '../types';
@@ -56,6 +57,7 @@ import {
 } from '@tabler/icons-react';
 import { useBookSourceStore } from '../stores/bookSourceStore';
 import type { BookItem, ChapterItem, TestMode } from '../types';
+import { WebLogin } from './WebLogin';
 import { SourceLoginDialog } from './SourceLoginDialog';
 
 const testModeOptions: { label: string; value: TestMode }[] = [
@@ -281,7 +283,7 @@ export function DebugPanel() {
   const currentSource = useMemo(() => {
     try {
       if (sourceCode) {
-        return JSON.parse(sourceCode);
+        return {...JSON.parse(sourceCode), __debugSession: activeSourceId};
       }
     } catch {
       // ignore
@@ -289,10 +291,13 @@ export function DebugPanel() {
     return null;
   }, [sourceCode, sources, activeSourceId]);
 
+  const loginUrl = typeof currentSource?.loginUrl === 'string' ? currentSource.loginUrl.trim() : '';
+  const webLogin = isWebLogin(loginUrl);
+
   // 检查登录状态
   useEffect(() => {
     const checkLogin = async () => {
-      if (!currentSource) {
+      if (!currentSource || webLogin || !loginUrl) {
         setLoginStatus({ hasLoginUrl: false, isLoggedIn: false });
         return;
       }
@@ -434,6 +439,7 @@ export function DebugPanel() {
     }
   }, [imageViewerOpen, viewMode, handleWheel]);
 
+  const isLegado = currentSource && detectSourceFormat(currentSource) === SourceFormat.Legado;
   const paging = (testMode === 'search' || testMode === 'explore') &&
     currentSource && detectSourceFormat(currentSource) === SourceFormat.Legado;
   const [page, setPage] = useState(1);
@@ -548,7 +554,8 @@ export function DebugPanel() {
         </Group>
         <Group gap="xs">
           {/* 登录按钮 - 仅当书源配置了 loginUrl 时显示 */}
-          {loginStatus.hasLoginUrl && (
+          {isLegado && webLogin && <WebLogin key={activeSourceId + loginUrl + currentSource.bookSourceUrl} source={currentSource} />}
+          {isLegado && loginUrl && !webLogin && loginStatus.hasLoginUrl && (
             <Tooltip label={loginStatus.isLoggedIn ? '已登录，点击管理' : '点击登录'}>
               <ActionIcon
                 variant={loginStatus.isLoggedIn ? 'filled' : 'light'}

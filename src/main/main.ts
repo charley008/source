@@ -146,6 +146,11 @@ class AppUpdater {
 
 let mainWindow: BrowserWindow | null = null;
 registerSourceRecorder(() => mainWindow);
+ipcMain.handle('debug:account', (event,source,action,index,value)=>{
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('无权访问登录窗口');
+  return require('./debug/login-session').manageLogin(legacy(source),action,index,value);
+});
 
 ipcMain.handle('editor:menu', (event, flags) => {
   const win = mainWindow;

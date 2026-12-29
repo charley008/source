@@ -33,7 +33,7 @@ function isHttp(url: string): boolean {
   return /^https?:\/\//i.test(url);
 }
 
-function getSession(sourceKey: string): Session {
+export function getSession(sourceKey: string): Session {
   const key = createHash('sha256').update(sourceKey).digest('hex');
   const browserSession = session.fromPartition('legado-view-' + key);
   if (!configuredSessions.has(browserSession)) {

@@ -1,3 +1,4 @@
+import { isWebLogin } from '../../shared/webLogin';
 import { accessIssue } from '../../shared/accessIssue';
 /**
  * 书源调试器
@@ -228,6 +229,10 @@ export class SourceDebugger {
   private readonly sessionKey: string;
 
   private request(options: Parameters<typeof httpRequest>[0]) {
+    if (process.versions.electron && isWebLogin(this.source.loginUrl)) {
+      const login = require('./login-session') as typeof import('./login-session');
+      return login.loginRequest(this.sessionKey, options);
+    }
     return httpRequest({
       ...options,
       jar: this.source.enabledCookieJar === true ? sourceCookies(this.sessionKey) : undefined,
@@ -239,6 +244,7 @@ export class SourceDebugger {
     webViewDelayTime?: number;
   }, contentRule?: string): Promise<RequestResult> {
     const { renderElectronWebView } = require('./electron-webview') as typeof import('./electron-webview');
+    if (process.versions.electron && isWebLogin(this.source.loginUrl)) await require('./login-session').prepareLogin(this.sessionKey);
     const delay = options.webViewDelayTime;
     const delayTime = typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
       ? Math.min(delay, 60000) : 2000;
@@ -311,7 +317,7 @@ export class SourceDebugger {
     } else if (loginUrl.startsWith('<js>')) {
       const endIndex = loginUrl.lastIndexOf('</js>');
       jsCode = loginUrl.substring(4, endIndex > 0 ? endIndex : loginUrl.length);
-    } else if (!loginUrl.startsWith('http')) {
+    } else if (!isWebLogin(loginUrl)) {
       // 不是 URL，可能是纯 JS 代码
       jsCode = loginUrl;
     }
@@ -2007,20 +2013,6 @@ export function parseLoginUi(loginUi?: string): LoginUiItem[] {
     }
   } catch (e) {
     console.error('[parseLoginUi] Failed to parse loginUi:', e);
-    // 尝试使用 eval 作为最后手段（不推荐，但某些书源可能需要）
-    try {
-      // eslint-disable-next-line no-eval
-      const items = eval(`(${loginUi})`);
-      if (Array.isArray(items)) {
-        return items.map((item: any) => ({
-          name: item.name || '',
-          type: item.type || 'text',
-          action: item.action,
-        }));
-      }
-    } catch (evalError) {
-      console.error('[parseLoginUi] Eval fallback also failed:', evalError);
-    }
   }
   return [];
 }
@@ -2131,8 +2123,8 @@ export async function executeLogin(
 ): Promise<LoginResult> {
   const sourceKey = source.bookSourceUrl;
   
-  // 保存登录信息
-  putLoginInfo(sourceKey, loginData);
+  removeLoginInfo(sourceKey);
+  removeLoginHeader(sourceKey);
   
   const loginJs = getLoginJs(source.loginUrl);
   if (!loginJs) {
@@ -2162,6 +2154,7 @@ export async function executeLogin(
     // 执行登录 JS，传入登录数据
     const result = analyzeUrl.evalJsWithLoginData(fullJs, loginData);
     
+    if (result === false || result?.success === false) return {success:false,message:result?.message || '登录失败'};
     // 检查结果
     if (result && typeof result === 'object') {
       // 如果返回了 header，保存它
@@ -2237,7 +2230,7 @@ export function checkLoginStatus(source: BookSource): {
   return {
     hasLoginUrl: !!source.loginUrl,
     hasLoginUi: !!source.loginUi,
-    isLoggedIn: !!(loginInfo || loginHeader),
+    isLoggedIn: !!loginHeader,
     loginInfo,
   };
 }

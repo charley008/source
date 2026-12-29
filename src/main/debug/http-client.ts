@@ -16,6 +16,7 @@ import * as iconv from 'iconv-lite';
 
 export interface RequestOptions {
   jar?: CookieJar;
+  onCookie?: (url:string,line:string)=>void;
   url: string;
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
@@ -226,6 +227,7 @@ export async function httpRequest(
       beforeRedirect: (next, response) => {
         redirectCodes.push(response.statusCode);
         rememberCookies(jar, currentUrl, response.headers['set-cookie']);
+        for (const line of response.headers['set-cookie'] || []) options.onCookie?.(currentUrl, line);
         const sameOrigin = new URL(currentUrl).origin === new URL(next.href).origin;
         currentUrl = next.href;
         if (!sameOrigin) explicitCookie = undefined;
@@ -275,6 +277,7 @@ export async function httpRequest(
     const response: AxiosResponse<Buffer> = await withPeer(() => flow?.update, () => client.request<Buffer>(config));
 
     rememberCookies(jar, currentUrl, response.headers['set-cookie']);
+    for(const line of response.headers['set-cookie'] || []) options.onCookie?.(currentUrl,line);
     const responseTime = Date.now() - startTime;
 
     // 检测编码并解码
