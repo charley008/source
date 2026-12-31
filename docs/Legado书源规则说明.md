@@ -453,6 +453,22 @@ data class UrlOption(
 
 ## 4、书源之「搜索」
 
+### 单本直跳详情，多本返回列表
+
+同一个搜索接口可能在唯一匹配时返回 `302` 并跳到详情页，在匹配多本时直接返回搜索结果列表。应分别记录搜索请求的原始 URL、请求方法和跳转后的最终 URL。搜索表单如果发的是 POST，`searchUrl` 仍用原始 POST 地址、表单和字符编码。
+
+当两种页面都有样本时，`ruleSearch.bookList` 可以用 `||` 优先识别详情页，再匹配普通列表。详情分支只匹配一个包含书籍元数据的容器，从里面提取书名和书籍链接。列表分支只选择主结果区里的书目，各字段从单条书目中提取。
+
+```json
+{
+  "bookList": "@css:head:has(meta[property=\"og:novel:book_name\"]):has(meta[property=\"og:url\"])||@css:.search-results > li",
+  "name": "@css:meta[property=\"og:novel:book_name\"]@content||@css:.book-title a@text",
+  "bookUrl": "@css:meta[property=\"og:url\"]@content||@css:.book-title a@href"
+}
+```
+
+示例里的选择器需要按网站样本替换。用一个只命中一本的词和一个命中多本的词分别验证。只采到一种页面时，将另一种标记为待验证。发现页和站内推荐的列表不能充当搜索结果样本。
+
 *   **搜索地址 (url)**
     `key` 为关键字标识，通常形态为 `{{key}}`，运行时会替换为搜索关键字
     也可以对 key 进行加密等操作，例如：`{{java.base64Encode(key)}}`

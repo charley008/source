@@ -307,7 +307,7 @@
     },
     "extraResources": [
       "./assets/**",
-      "docs/Legado书源规则说明.md"
+      "docs/Legado书源知识库.md"
     ],
     "publish": {
       "provider": "github",

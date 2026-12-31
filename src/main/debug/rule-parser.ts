@@ -484,6 +484,16 @@ function selectWithLegadoSyntax(
   // 注意：需要区分 CSS 属性选择器 [property="xxx"] 和数组索引 [0] 或 [0:10]
   if (selector.startsWith('[') && selector.endsWith(']')) {
     const expr = selector.slice(1, -1);
+    // Jsoup default rules use [attribute~=pattern] for regex matching.
+    // Explicit @css rules are evaluated directly by Cheerio.
+    const jsoupRegex = /^([\w-]+)~=([^"'\s].*)$/.exec(expr);
+    if (jsoupRegex) {
+      const [, attribute, pattern] = jsoupRegex;
+      const regex = new RegExp(pattern);
+      return $el.find(`[${attribute}]`).filter((_, element) =>
+        regex.test($(element).attr(attribute) || ''),
+      );
+    }
     // 如果包含 = 或 ~ 或 ^ 或 $ 或 * 等 CSS 属性选择器特征，则当作 CSS 选择器处理
     if (/[=~^$*|]/.test(expr) || /^[a-zA-Z]/.test(expr)) {
       // CSS 属性选择器，使用 cheerio 的 find
@@ -658,7 +668,7 @@ function selectWithLegadoSyntax(
  * CSS 选择器解析
  * 支持 Legado 规则语法
  */
-function parseCss(html: string, rule: string, baseUrl: string): any[] {
+function parseCss(html: string, rule: string, baseUrl: string, strictSelector = false): any[] {
   const $ = cheerio.load(html);
   const results: any[] = [];
 
@@ -686,9 +696,10 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
     'href',
     'src',
     'html',
-    'innerHTML',
-    'outerHtml',
-    'textNodes',
+    'innerhtml',
+    'outerhtml',
+    'textnodes',
+    'owntext',
     'content',
     'alt',
     'title',
@@ -760,7 +771,7 @@ function parseCss(html: string, rule: string, baseUrl: string): any[] {
   // 如果选择器没有找到元素，回退到根元素的第一个子元素
   // 这处理了规则和 bookList 相同的情况
   // 链接选择器未匹配时必须返回空，否则末页会误取上一页或下一章。
-  if (!explicitCss && attr !== 'href' && elements.length === 0 && selectorParts.length > 0) {
+  if (!strictSelector && !explicitCss && attr !== 'href' && elements.length === 0 && selectorParts.length > 0) {
     const body = $('body');
     if (body.length > 0) {
       const children = body.children();
@@ -2645,6 +2656,10 @@ export function resolveUrl(url: string, baseUrl: string): string {
  * 
  * 返回值增加 jsSuffix 字段，用于在所有规则执行完后应用 @js: 代码
  */
+function maskInlineTemplates(rule: string): string {
+  return rule.replace(/\{\{[\s\S]*?\}\}/g, match => ' '.repeat(match.length));
+}
+
 export function splitRule(rule: string): {
   rules: string[];
   operator: 'or' | 'and' | 'format';
@@ -2676,7 +2691,7 @@ export function splitRule(rule: string): {
   // 注意：@js: 之后的整段代码都是 JS，不能参与 || / && / %% 的规则切分，
   // 否则 JS 里的 ||（如 map[k]||'□'）会被当成分隔符，JS 被截断后执行失败。
   // Legado 语义：先执行 @js: 前面的规则，再把结果作为 result 传给 JS。
-  const jsIndex = ruleWithoutHeader.indexOf('@js:');
+  const jsIndex = maskInlineTemplates(ruleWithoutHeader).indexOf('@js:');
   if (jsIndex === 0) return { rules: [ruleWithoutHeader], operator: 'or', headerSuffix };
   if (jsIndex > 0) {
     const jsCode = ruleWithoutHeader.substring(jsIndex + 4).trimStart();
@@ -2687,23 +2702,38 @@ export function splitRule(rule: string): {
     }
   }
   
-  let rules: string[];
+  let rules: string[] = [mainRule];
   let operator: 'or' | 'and' | 'format' = 'or';
-  
-  if (mainRule.includes('||')) {
-    rules = mainRule.split('||');
-    operator = 'or';
-  } else if (mainRule.includes('&&')) {
-    rules = mainRule.split('&&');
-    operator = 'and';
-  } else if (mainRule.includes('%%')) {
-    rules = mainRule.split('%%');
-    operator = 'format';
-  } else {
-    rules = [mainRule];
+  const outside = maskInlineTemplates(mainRule);
+  const separators = { '||': 'or', '&&': 'and', '%%': 'format' } as const;
+  for (const separator of Object.keys(separators) as Array<keyof typeof separators>) {
+    if (!outside.includes(separator)) continue;
+    operator = separators[separator];
+    rules = [];
+    let start = 0;
+    for (let index = outside.indexOf(separator); index !== -1; index = outside.indexOf(separator, start)) {
+      rules.push(mainRule.slice(start, index));
+      start = index + separator.length;
+    }
+    rules.push(mainRule.slice(start));
+    break;
   }
   
   return { rules, operator, jsSuffix, headerSuffix };
+}
+
+function evaluateDefaultTemplate(rule: string, ctx: ParseContext): string | undefined {
+  if (!/\{\{\s*@@/.test(rule) || /<js>|@js:/i.test(rule)) return undefined;
+  const suffix = maskInlineTemplates(rule).indexOf('##');
+  const template = suffix < 0 ? rule : rule.slice(0, suffix);
+  const value = template.replace(/\{\{\s*@@([\s\S]*?)\}\}/g, (_, selector: string) => {
+    const result = parseRule(ctx, selector.trim(), true);
+    if (!result.success) throw new Error(result.error || '内嵌规则解析失败');
+    return Array.isArray(result.data) ? result.data.join('\n') : String(result.data ?? '');
+  });
+  if (suffix < 0) return value;
+  const [pattern, replacement = '', onlyOne] = rule.slice(suffix + 2).split('##');
+  return applyReplaceRegex(value, pattern, replacement, onlyOne !== undefined);
 }
 
 /**
@@ -2713,11 +2743,17 @@ function executeSingleRule(
   content: string | object,
   rule: string,
   baseUrl: string,
-  variables: Record<string, any> = {}
+  variables: Record<string, any> = {},
+  strictCss = false,
 ): any[] {
   rule = rule.trim();
 
   if (!rule) return [];
+
+  if (typeof content === 'string') {
+    const value = evaluateDefaultTemplate(rule, { body: content, baseUrl, variables });
+    if (value !== undefined) return value.trim() ? [value] : [];
+  }
 
   // 处理换行符分隔的规则链
   // 例如: "a.0@href\n@js:##regex##replacement###"
@@ -2747,7 +2783,7 @@ function executeSingleRule(
     
     if (lines.length > 1) {
       // 执行第一条规则
-      let results = executeSingleRule(content, lines[0], baseUrl, variables);
+      let results = executeSingleRule(content, lines[0], baseUrl, variables, strictCss);
       
       // 对结果应用后续规则
       for (let i = 1; i < lines.length; i++) {
@@ -2785,7 +2821,7 @@ function executeSingleRule(
           // 其他规则，对每个结果执行
           const newResults: any[] = [];
           for (const r of results) {
-            const subResults = executeSingleRule(r, line, baseUrl, variables);
+            const subResults = executeSingleRule(r, line, baseUrl, variables, strictCss);
             newResults.push(...subResults);
           }
           results = newResults;
@@ -2907,7 +2943,7 @@ function executeSingleRule(
 
   // 8. CSS 选择器（默认）
   if (typeof content === 'string') {
-    return parseCss(content, rule, baseUrl);
+    return parseCss(content, rule, baseUrl, strictCss);
   }
 
   return [];
@@ -2916,7 +2952,7 @@ function executeSingleRule(
 /**
  * 主解析函数
  */
-export function parseRule(ctx: ParseContext, rule: string): ParseResult {
+export function parseRule(ctx: ParseContext, rule: string, strictCss = false): ParseResult {
   if (!rule || !rule.trim()) {
     return { success: false, error: '规则为空' };
   }
@@ -2931,7 +2967,8 @@ export function parseRule(ctx: ParseContext, rule: string): ParseResult {
         ctx.body,
         r,
         ctx.baseUrl,
-        ctx.variables
+        ctx.variables,
+        strictCss
       );
 
       if (operator === 'or') {

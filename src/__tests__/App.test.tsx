@@ -117,10 +117,17 @@ describe('App', () => {
       bookSourceUrl: 'https://example.org',
       searchUrl: '/search?q={{key}}',
       ruleSearch: { bookList: '@css:a.book', name: 'text', bookUrl: 'href' },
+      ruleExplore: { bookList: '@css:.ranking li', name: '@css:a@text', bookUrl: '@css:a@href' },
     };
+    const ranking = { ...sample, url: 'https://example.org/ranking?type=2', structure: 'ul class="ranking"' };
     const invoke = jest.fn(async (channel: string) => {
-      if (channel === 'recorder:capture') return sample;
-      if (channel === 'recorder:knowledge') return { name: 'legado.md', excerpt: '选择器参考' };
+      if (channel === 'recorder:start-search') return sample;
+      if (channel === 'recorder:capture-explore') return ranking;
+      if (channel === 'recorder:knowledge') return {
+        name: 'legado.md',
+        excerpt: '选择器参考',
+        stages: { search: '搜索参考', explore: '发现参考', toc: '目录参考' },
+      };
       return undefined;
     });
     const chat = jest.fn().mockResolvedValue({ success: true, content: JSON.stringify(source) });
@@ -128,9 +135,22 @@ describe('App', () => {
 
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: '录制书源' }));
-    fireEvent.change(await screen.findByLabelText('录制时使用的搜索词'), { target: { value: '测试小说' } });
-    fireEvent.click(screen.getAllByRole('button', { name: '采集' })[0]);
-    await screen.findByText('搜索结果 · ' + sample.url);
+    fireEvent.click(await screen.findByRole('button', { name: '发现页（可选）' }));
+    fireEvent.change(screen.getByLabelText('手动录入发现入口'), {
+      target: { value: '更新榜::/ranking?type=2\n人气榜::/ranking?type=1' },
+    });
+    fireEvent.change(screen.getByLabelText('分类或榜单名称'), { target: { value: '更新榜' } });
+    fireEvent.click(screen.getByRole('button', { name: '采集发现页' }));
+    await screen.findByText('更新榜 · ' + ranking.url);
+    expect(screen.getByRole('button', { name: '生成书源草稿' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('基本域名'), { target: { value: 'https://example.org' } });
+    fireEvent.change(screen.getByLabelText('搜索页地址'), { target: { value: '/search-form' } });
+    fireEvent.change(screen.getByLabelText('录制时使用的搜索词'), { target: { value: '测试小说' } });
+    fireEvent.click(screen.getByRole('button', { name: '打开搜索' }));
+    await screen.findByText('搜索结果 · GET · ' + sample.url);
+    expect(invoke).toHaveBeenCalledWith('recorder:start-search', {
+      address: 'https://example.org/search-form', keyword: '测试小说',
+    });
     await screen.findByText('内置知识库 · legado.md');
     expect(invoke).toHaveBeenCalledWith('recorder:knowledge', undefined);
     fireEvent.click(screen.getByRole('button', { name: '生成书源草稿' }));
@@ -138,11 +158,15 @@ describe('App', () => {
 
     await waitFor(() => expect(useBookSourceStore.getState().testInput).toBe('测试小说'));
     expect(useBookSourceStore.getState().testMode).toBe('search');
-    expect(JSON.parse(useBookSourceStore.getState().sourceCode)).toEqual(source);
+    expect(JSON.parse(useBookSourceStore.getState().sourceCode)).toEqual({
+      ...source, enabledExplore: true,
+      exploreUrl: '更新榜::/ranking?type=2\n人气榜::/ranking?type=1',
+    });
     expect(JSON.parse(chat.mock.calls[0][0][1].content)).toEqual({
       keyword: '测试小说',
       pages: { search: sample },
-      knowledge: '选择器参考',
+      knowledge: '选择器参考\n\n搜索参考\n\n发现参考',
+      explore: [{ title: '更新榜', page: ranking }],
     });
   });
 });

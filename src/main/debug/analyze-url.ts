@@ -6,6 +6,7 @@
 
 import * as vm from 'vm';
 import * as crypto from 'crypto';
+import * as iconv from 'iconv-lite';
 import { syncHttpRequest } from './rule-parser';
 import { CacheManager } from './cache-manager';
 import { CookieStore } from './cookie-manager';
@@ -183,6 +184,32 @@ export class AnalyzeUrl {
    * 替换关键字、页数、JS - 参考 Legado AnalyzeUrl.replaceKeyPageJs()
    */
   private replaceKeyPageJs(): void {
+    const optionsStart = PARAM_PATTERN.exec(this.ruleUrl);
+    if (optionsStart) {
+      const end = optionsStart.index + optionsStart[0].length;
+      try {
+        const options = JSON.parse(this.ruleUrl.slice(end)) as UrlOption;
+        const headers = typeof options.headers === 'string' ? JSON.parse(options.headers) : options.headers;
+        const form = Object.entries(headers || {}).some(([name, value]) =>
+          name.toLowerCase() === 'content-type' &&
+          /^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(String(value)),
+        );
+        if (options.method?.toUpperCase() === 'POST' && form && options.charset &&
+            iconv.encodingExists(options.charset) && typeof options.body === 'string' &&
+            options.body.includes('{{key}}')) {
+          const encodedKey = Array.from(iconv.encode(this.key, options.charset), byte => {
+            const char = String.fromCharCode(byte);
+            if (/^[a-z0-9*._-]$/i.test(char)) return char;
+            if (byte === 32) return '+';
+            return '%' + byte.toString(16).toUpperCase().padStart(2, '0');
+          }).join('');
+          options.body = options.body.replaceAll('{{key}}', encodedKey);
+          this.ruleUrl = this.ruleUrl.slice(0, end) + JSON.stringify(options);
+        }
+      } catch {
+        // Let the regular URL option parser handle other rule formats.
+      }
+    }
     // 1. 替换 {{}} 内嵌表达式
     // {{}} 中可以使用任意规则，默认为 JS
     // 使用其他规则需要有明显的标志头:

@@ -4,7 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { accessIssue } from '../shared/accessIssue';
-import { legadoAuthoringReference } from './ai/legado-authoring-reference';
+import {
+  buildRecordingKnowledge,
+  recordingKnowledgeName,
+} from './ai/recordingKnowledge';
+import { recordedFormSearch } from './recordedSearch';
 
 function webUrl(value: string) {
   const url = new URL(value);
@@ -15,6 +19,82 @@ function webUrl(value: string) {
   )
     throw new Error('请输入 HTTP 或 HTTPS 地址');
   return url;
+}
+
+function publicExploreUrl(address: string) {
+  const url = webUrl(address);
+  for (const [key, value] of url.searchParams) {
+    if (
+      !/^(type|cat|category|sort|order|list|rank|page|p|id|genre|status)$/i.test(
+        key,
+      ) ||
+      !/^[\p{L}\p{N}_-]{1,40}$/u.test(value)
+    ) {
+      throw new Error(
+        '发现页地址含未确认的查询参数，请在书源草稿里手动配置该入口',
+      );
+    }
+  }
+  url.hash = '';
+  return url.href;
+}
+
+// Submit the site's own form once. This preserves the browser's POST and charset behavior.
+function submitSearch(keyword: string) {
+  const inputs = Array.from(
+    document.querySelectorAll<HTMLInputElement>('form input'),
+  ).filter(
+    (input) =>
+      !input.disabled &&
+      !input.readOnly &&
+      input.getClientRects().length &&
+      (input.type === 'search' ||
+        (input.type === 'text' &&
+          /^(q|s|key|keyword|search|searchkey|query|searchword|wd)$/i.test(
+            input.name,
+          ))),
+  );
+  const candidates = inputs.filter((input) => {
+    const form = input.form;
+    if (
+      !form ||
+      form.querySelector('input[type=password]') ||
+      !['get', 'post'].includes(form.method) ||
+      form.enctype !== 'application/x-www-form-urlencoded'
+    )
+      return false;
+    try {
+      return new URL(form.action, location.href).origin === location.origin;
+    } catch {
+      return false;
+    }
+  });
+  if (candidates.length !== 1) return false;
+  const input = candidates[0];
+  const form = input.form!;
+  const button = Array.from(
+    form.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+      'button, input',
+    ),
+  ).find(
+    (item) =>
+      item.type === 'submit' &&
+      !item.disabled &&
+      !item.hasAttribute('formaction') &&
+      !item.hasAttribute('formmethod') &&
+      !item.hasAttribute('formtarget') &&
+      !item.hasAttribute('formenctype') &&
+      item.getClientRects().length,
+  );
+  if (form.target && form.target !== '_self') return false;
+  input.value = keyword;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  setTimeout(
+    () => HTMLFormElement.prototype.requestSubmit.call(form, button),
+    0,
+  );
+  return true;
 }
 
 // Run a fixed DOM inspection in an isolated world. Keep link structure and
@@ -107,7 +187,22 @@ function inspectPage() {
 export function registerSourceRecorder(mainWindow: () => BrowserWindow | null) {
   let browser: BrowserWindow | undefined;
   let response:
-    | { url: string; method: string; status: number; issue?: string }
+    | {
+        id: number;
+        url: string;
+        method: string;
+        status: number;
+        issue?: string;
+      }
+    | undefined;
+  let navigation:
+    | {
+        id: number;
+        url: string;
+        method: string;
+        body?: string;
+        contentType?: string;
+      }
     | undefined;
 
   function register(channel: string, handle: (value?: any) => unknown) {
@@ -123,7 +218,7 @@ export function registerSourceRecorder(mainWindow: () => BrowserWindow | null) {
     });
   }
 
-  register('open', async (address: string) => {
+  async function openPage(address: string) {
     const url = webUrl(address);
     if (!browser) {
       const isolated = session.fromPartition('recording-' + randomUUID());
@@ -151,7 +246,45 @@ export function registerSourceRecorder(mainWindow: () => BrowserWindow | null) {
         owner?.removeListener('closed', closeWithOwner);
         browser = undefined;
         response = undefined;
+        navigation = undefined;
+        isolated.webRequest.onBeforeRequest(null);
+        isolated.webRequest.onBeforeSendHeaders(null);
         isolated.webRequest.onHeadersReceived(null);
+      });
+      isolated.webRequest.onBeforeRequest((details, callback) => {
+        if (
+          details.resourceType === 'mainFrame' &&
+          details.webContentsId === win.webContents.id &&
+          navigation?.id !== details.id
+        ) {
+          navigation = {
+            id: details.id,
+            url: details.url,
+            method: details.method,
+          };
+          if (details.method === 'POST') {
+            const upload = details.uploadData || [];
+            if (
+              upload.length &&
+              upload.every((part) => !!part.bytes) &&
+              upload.reduce((total, part) => total + part.bytes!.length, 0) <=
+                4096
+            ) {
+              navigation.body = Buffer.concat(
+                upload.map((part) => part.bytes!),
+              ).toString('latin1');
+            }
+          }
+        }
+        callback({});
+      });
+      isolated.webRequest.onBeforeSendHeaders((details, callback) => {
+        if (navigation?.id === details.id && details.method === 'POST') {
+          navigation.contentType = Object.entries(details.requestHeaders).find(
+            ([key]) => key.toLowerCase() === 'content-type',
+          )?.[1];
+        }
+        callback({});
       });
       isolated.webRequest.onHeadersReceived((details, callback) => {
         if (
@@ -164,6 +297,7 @@ export function registerSourceRecorder(mainWindow: () => BrowserWindow | null) {
             ),
           );
           response = {
+            id: details.id,
             url: details.url,
             method: details.method,
             status: details.statusCode,
@@ -207,10 +341,11 @@ export function registerSourceRecorder(mainWindow: () => BrowserWindow | null) {
     browser.focus();
     await configureProxy(browser.webContents.session);
     await browser.loadURL(url.href);
-  });
+  }
+  register('open', openPage);
   register('focus', () => browser?.focus());
   register('close', () => browser?.destroy());
-  register('capture', async () => {
+  async function capturePage(keyword?: string, explore = false) {
     const contents = browser?.webContents;
     if (!contents || contents.isLoadingMainFrame())
       throw new Error('请打开网页并等待加载完成');
@@ -227,28 +362,83 @@ export function registerSourceRecorder(mainWindow: () => BrowserWindow | null) {
     if (!page.structure) throw new Error('当前页面没有可采集的 HTML 结构');
     const sameDocument =
       current && current.url.split('#')[0] === url.href.split('#')[0];
+    const initial =
+      sameDocument && navigation?.id === current.id ? navigation : undefined;
+    let searchUrl: string | undefined;
+    if (typeof keyword === 'string' && initial?.method === 'POST') {
+      searchUrl = recordedFormSearch(
+        initial.url,
+        initial.body || '',
+        initial.contentType || '',
+        keyword.trim(),
+      );
+    }
     return {
       ...page,
-      method: sameDocument ? current.method : '',
+      url: explore ? publicExploreUrl(url.href) : page.url,
+      method:
+        typeof keyword === 'string' && initial
+          ? initial.method
+          : sameDocument
+            ? current.method
+            : '',
       status: sameDocument ? current.status : 0,
+      ...(searchUrl ? { searchUrl } : {}),
     };
-  });
+  }
+  register('capture', capturePage);
+  register('capture-explore', () => capturePage(undefined, true));
+  register(
+    'start-search',
+    async ({ address, keyword }: { address: string; keyword: string }) => {
+      if (!keyword?.trim()) throw new Error('请填写搜索关键词');
+      await openPage(address);
+      if (response?.issue) throw new Error(response.issue);
+      const contents = browser!.webContents;
+      const initialId = response?.id;
+      // Register before submission so even a fast local navigation is observed.
+      let finish = () => {};
+      const loaded = new Promise<boolean>((resolve) => {
+        const done = () => {
+          if (response?.id === initialId || contents.isLoadingMainFrame())
+            return;
+          finish();
+          resolve(true);
+        };
+        const timeout = setTimeout(() => {
+          finish();
+          resolve(false);
+        }, 8000);
+        finish = () => {
+          clearTimeout(timeout);
+          contents.removeListener('did-stop-loading', done);
+        };
+        contents.on('did-stop-loading', done);
+      });
+      try {
+        const submitted = await contents.executeJavaScriptInIsolatedWorld(
+          1001,
+          [
+            {
+              code:
+                '(' +
+                submitSearch.toString() +
+                ')(' +
+                JSON.stringify(keyword.trim()) +
+                ')',
+            },
+          ],
+        );
+        if (!submitted || !(await loaded)) return null;
+        return await capturePage(keyword.trim());
+      } finally {
+        finish();
+      }
+    },
+  );
   register('knowledge', async () => {
-    const name = 'Legado书源规则说明.md';
     const root = app.isPackaged ? process.resourcesPath : app.getAppPath();
-    const content = (await readFile(join(root, 'docs', name), 'utf8'))
-      .replace(/\r\n/g, '\n');
-    const chapters = content.split(/(?=^## )/m);
-    const syntax = chapters.find(chapter => /^## 1、语法说明/.test(chapter));
-    const ruleChapters = chapters.filter(chapter =>
-      /^## (3|4|6|7|8)、/.test(chapter),
-    );
-    const relevant = [syntax, ...ruleChapters]
-      .filter((chapter): chapter is string => Boolean(chapter))
-      .map(chapter => chapter.trim().slice(0, 2400))
-      .join('\n\n');
-    const excerpt = [legadoAuthoringReference, relevant || content.slice(0, 9000)]
-      .join('\n\n');
-    return { name, excerpt };
+    const markdown = await readFile(join(root, 'docs', recordingKnowledgeName), 'utf8');
+    return buildRecordingKnowledge(markdown);
   });
 }

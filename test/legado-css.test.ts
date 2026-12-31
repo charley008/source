@@ -53,3 +53,34 @@ test('普通 src 的替换结果仍会补全，空结果保持为空', () => {
   assert.equal(parseRule(page, 'img@src##^/small/##/big/').data, baseUrl + '/big/a.jpg');
   assert.equal(parseRule(page, 'img@src##^/small/.*##').matchCount, 0);
 });
+
+test('修真堂原始 kind 规则支持相邻内嵌规则、内部 && 和末尾正则', () => {
+  const rule = String.raw`{{@@.bread@a.1@text}}{{@@li[class="text-more"]@a.0@text&&.newlist-zj@textNodes}}##\(|\)`;
+  const page = { ...ctx, body: `
+    <ul class="bread"><li><a>首页</a></li><li><a>(玄幻魔法)</a></li><li><a>模拟书</a></li></ul>
+    <ul><li class="text-more"><a>(都市言情)</a><div class="newlist-zj">(连载)</div></li>
+    <li class="other"><a>无分类</a></li></ul>` };
+  const [bread] = parseList(page, '@css:.bread');
+  const [book] = parseList(page, '@css:li.text-more');
+  const [other] = parseList(page, '@css:li.other');
+  assert.equal(parseFromElement(bread, rule, baseUrl).data, '玄幻魔法');
+  assert.equal(parseFromElement(book, rule, baseUrl).data, '都市言情\n连载');
+  assert.deepEqual(parseFromElement(other, rule, baseUrl), { success: true, data: [], matchCount: 0 });
+});
+
+test('内嵌规则中的 || 和外层备用规则独立处理，输出不再按选择器执行', () => {
+  const page = { ...ctx, body: '<p>甲 || 乙</p><span>备用值</span>' };
+  assert.equal(parseRule(page, '{{@@.missing@text||p@text}}').data, '甲 || 乙');
+  assert.equal(parseRule(page, '{{@@.missing@text}}||@css:span@text').data, '备用值');
+  assert.equal(
+    parseRule({ ...ctx, body: '<a href="/chapter">章节</a>' }, '{{@@a@href}},{"webView":true}').data,
+    baseUrl + '/chapter,{"webView":true}',
+  );
+});
+
+test('修真堂详情页的 Jsoup 属性正则支持备用字段名', () => {
+  const page = { ...ctx, body: '<meta property="og:novel:author" content="作者"><meta property="og:novel:category" content="玄幻"><meta property="og:novel:status" content="连载"><meta property="og:novel:update_time" content="今天">' };
+  assert.equal(parseRule(page, '[property~=author]@content').data, '作者');
+  assert.deepEqual(parseRule(page, '[property~=category|status|update_time]@content').data, ['玄幻', '连载', '今天']);
+  assert.equal(parseRule(page, '@css:meta[property~=author]@content').matchCount, 0);
+});
