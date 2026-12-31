@@ -5,6 +5,7 @@ import { resolveRoute } from './source-proxy';
 import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
+import { lookup } from 'node:dns';
 import {withPeer} from './http-peer';
 import {begin, fields} from './traffic';
 /**
@@ -252,8 +253,12 @@ export async function httpRequest(
 
     const proxy = await resolveRoute(options.url);
     config.proxy = false;
-    if (proxy.startsWith('socks5:')) {
-      config.httpAgent = config.httpsAgent = new SocksProxyAgent(proxy.replace('socks5:', 'socks5h:'));
+    if (proxy.startsWith('socks4:') || proxy.startsWith('socks5:')) {
+      config.httpAgent = config.httpsAgent = new SocksProxyAgent(proxy.replace(/^socks5:/, 'socks5h:'));
+      if (proxy.startsWith('socks4:')) {
+        config.lookup = (hostname, _options, callback) =>
+          lookup(hostname, { family: 4 }, callback);
+      }
     } else if (proxy) {
       config.httpAgent = new HttpProxyAgent(proxy);
       config.httpsAgent = new HttpsProxyAgent(proxy);

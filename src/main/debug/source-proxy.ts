@@ -72,7 +72,14 @@ export function parseRoute(result: string) {
   const [kind, host] = result.split(';')[0].trim().split(/\s+/);
   if (kind === 'DIRECT') return '';
   const scheme = (
-    { PROXY: 'http', HTTPS: 'https', SOCKS5: 'socks5' } as Record<
+    {
+      PROXY: 'http',
+      HTTPS: 'https',
+      // Chromium serializes SOCKS4 routes using the legacy PAC name SOCKS.
+      SOCKS: 'socks4',
+      SOCKS4: 'socks4',
+      SOCKS5: 'socks5',
+    } as Record<
       string,
       string
     >

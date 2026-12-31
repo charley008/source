@@ -49,6 +49,9 @@ import {
 } from './debug';
 import { getAIService, ChatMessage } from './ai/ai-service';
 import { registerSourceRecorder } from './sourceRecorder';
+import { useSystemCertificateAuthorities } from './debug/system-ca';
+
+useSystemCertificateAuthorities();
 
 class AppUpdater {
   constructor() {

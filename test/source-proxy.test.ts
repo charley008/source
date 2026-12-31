@@ -25,6 +25,8 @@ test('代理地址校验与系统路由解析', () => {
     parseRoute('PROXY localhost:8080; DIRECT'),
     'http://localhost:8080',
   );
+  assert.equal(parseRoute('SOCKS 127.0.0.1:9000'), 'socks4://127.0.0.1:9000');
+  assert.equal(parseRoute('SOCKS4 localhost:8080'), 'socks4://localhost:8080');
   assert.equal(parseRoute('SOCKS5 localhost:8080'), 'socks5://localhost:8080');
   assert.equal(parseRoute('DIRECT'), '');
 });
